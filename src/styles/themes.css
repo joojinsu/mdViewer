@@ -1,0 +1,141 @@
+:root,
+[data-theme="light"] {
+  --bg-app: #ffffff;
+  --bg-surface: #f7f8fa;
+  --bg-elevated: #ffffff;
+  --bg-hover: #eef1f5;
+  --bg-active-tab: #ffffff;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --code-bg: #f3f4f6;
+  --code-block-bg: #f8fafc;
+  --blockquote-bg: #f8fafc;
+  --table-stripe: #f9fafb;
+  --editor-active-line: rgba(37, 99, 235, 0.05);
+  --editor-selection: rgba(37, 99, 235, 0.18);
+  --scrollbar-thumb: rgba(107, 114, 128, 0.28);
+  --scrollbar-thumb-hover: rgba(107, 114, 128, 0.48);
+
+  /* Syntax tokens (Light) */
+  --hljs-keyword: #cf222e;
+  --hljs-string: #0a3069;
+  --hljs-number: #0550ae;
+  --hljs-comment: #6e7781;
+  --hljs-title: #8250df;
+  --hljs-attr: #116329;
+  --hljs-builtin: #953800;
+
+  /* Callouts & search (Light) */
+  --callout-note: #0969da;
+  --callout-note-bg: rgba(9, 105, 218, 0.07);
+  --callout-tip: #1a7f37;
+  --callout-tip-bg: rgba(26, 127, 55, 0.07);
+  --callout-important: #8250df;
+  --callout-important-bg: rgba(130, 80, 223, 0.07);
+  --callout-warning: #9a6700;
+  --callout-warning-bg: rgba(154, 103, 0, 0.08);
+  --callout-caution: #cf222e;
+  --callout-caution-bg: rgba(207, 34, 46, 0.07);
+  --search-hit-bg: rgba(250, 204, 21, 0.42);
+  --search-hit-active-bg: rgba(249, 115, 22, 0.65);
+}
+
+[data-theme="dark"] {
+  --bg-app: #13151a;
+  --bg-surface: #1a1d24;
+  --bg-elevated: #20242d;
+  --bg-hover: #272c37;
+  --bg-active-tab: #13151a;
+  --border-subtle: #2b303b;
+  --border-strong: #3d4454;
+  --text-primary: #e5e7eb;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-soft: rgba(96, 165, 250, 0.15);
+  --code-bg: #232732;
+  --code-block-bg: #181b22;
+  --blockquote-bg: #191d24;
+  --table-stripe: #181b22;
+  --editor-active-line: rgba(96, 165, 250, 0.08);
+  --editor-selection: rgba(96, 165, 250, 0.26);
+  --scrollbar-thumb: rgba(156, 163, 175, 0.25);
+  --scrollbar-thumb-hover: rgba(156, 163, 175, 0.45);
+
+  /* Syntax tokens (Dark) */
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-number: #79c0ff;
+  --hljs-comment: #8b949e;
+  --hljs-title: #d2a8ff;
+  --hljs-attr: #7ee787;
+  --hljs-builtin: #ffa657;
+
+  /* Callouts & search (Dark) */
+  --callout-note: #58a6ff;
+  --callout-note-bg: rgba(88, 166, 255, 0.1);
+  --callout-tip: #3fb950;
+  --callout-tip-bg: rgba(63, 185, 80, 0.1);
+  --callout-important: #bc8cff;
+  --callout-important-bg: rgba(188, 140, 255, 0.1);
+  --callout-warning: #d29922;
+  --callout-warning-bg: rgba(210, 153, 34, 0.11);
+  --callout-caution: #f85149;
+  --callout-caution-bg: rgba(248, 81, 73, 0.1);
+  --search-hit-bg: rgba(234, 179, 8, 0.35);
+  --search-hit-active-bg: rgba(249, 115, 22, 0.6);
+}
+
+[data-theme="sepia"] {
+  --bg-app: #f7f1e3;
+  --bg-surface: #efe6d2;
+  --bg-elevated: #faf5ea;
+  --bg-hover: #e5dac1;
+  --bg-active-tab: #f7f1e3;
+  --border-subtle: #dfd3ba;
+  --border-strong: #cbbba0;
+  --text-primary: #3b2f23;
+  --text-secondary: #5f4e3d;
+  --text-muted: #7e6d5a;
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: rgba(180, 83, 9, 0.12);
+  --code-bg: #ece2cc;
+  --code-block-bg: #f1e8d5;
+  --blockquote-bg: #f1e8d5;
+  --table-stripe: #f2ead8;
+  --editor-active-line: rgba(180, 83, 9, 0.06);
+  --editor-selection: rgba(180, 83, 9, 0.2);
+  --scrollbar-thumb: rgba(95, 78, 61, 0.28);
+  --scrollbar-thumb-hover: rgba(95, 78, 61, 0.48);
+
+  /* Syntax tokens (Sepia) */
+  --hljs-keyword: #9f1239;
+  --hljs-string: #1e40af;
+  --hljs-number: #0369a1;
+  --hljs-comment: #78716c;
+  --hljs-title: #6d28d9;
+  --hljs-attr: #15803d;
+  --hljs-builtin: #b45309;
+
+  /* Callouts & search (Sepia) */
+  --callout-note: #1d4ed8;
+  --callout-note-bg: rgba(29, 78, 216, 0.07);
+  --callout-tip: #15803d;
+  --callout-tip-bg: rgba(21, 128, 61, 0.07);
+  --callout-important: #6d28d9;
+  --callout-important-bg: rgba(109, 40, 217, 0.07);
+  --callout-warning: #b45309;
+  --callout-warning-bg: rgba(180, 83, 9, 0.09);
+  --callout-caution: #b91c1c;
+  --callout-caution-bg: rgba(185, 28, 28, 0.07);
+  --search-hit-bg: rgba(217, 119, 6, 0.28);
+  --search-hit-active-bg: rgba(234, 88, 12, 0.52);
+}

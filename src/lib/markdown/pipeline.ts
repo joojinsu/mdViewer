@@ -1,0 +1,390 @@
+import {
+  isValidElement,
+  type AnchorHTMLAttributes,
+  type ImgHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
+import yaml from 'js-yaml';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkFrontmatter from 'remark-frontmatter';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import remarkRehype from 'remark-rehype';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import rehypeSlug from 'rehype-slug';
+import rehypeKatex from 'rehype-katex';
+import rehypeHighlight from 'rehype-highlight';
+import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
+import { visit } from 'unist-util-visit';
+import { rehypeSourceLine } from './rehypeSourceLine';
+import { remarkCallout, type CalloutType } from './remarkCallout';
+import { openExternalUrl, resolveImageSrc } from '../tauriApi';
+import { CalloutBlock } from '../../components/viewer/CalloutBlock';
+import { CodeBlock } from '../../components/viewer/CodeBlock';
+import {
+  MermaidBlock,
+  type ResolvedTheme,
+} from '../../components/viewer/MermaidBlock';
+
+export interface TocItem {
+  id: string;
+  text: string;
+  depth: number;
+  line: number;
+}
+
+export interface FrontmatterInfo {
+  raw: string;
+  data: Record<string, unknown> | null;
+  parseError?: string;
+}
+
+export interface MarkdownRenderCallbacks {
+  docPath?: string | null;
+  onToggleCheckbox?: (line: number) => void;
+  onOpenImageLightbox?: (src: string, alt?: string) => void;
+  onOpenMermaidLightbox?: (svg: string, code: string) => void;
+  resolvedTheme?: ResolvedTheme;
+}
+
+export interface CompiledMarkdownResult {
+  content: ReactNode;
+  toc: TocItem[];
+  frontmatter: FrontmatterInfo | null;
+}
+
+type SanitizeSchema = NonNullable<Parameters<typeof rehypeSanitize>[0]>;
+
+const sanitizeSchema: SanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    '*': [
+      ...(defaultSchema.attributes?.['*'] ?? []),
+      'dataSourceLine',
+      'dataSourceEnd',
+      'data-source-line',
+      'data-source-end',
+      'dataCallout',
+      'dataCalloutTitle',
+      'data-callout',
+      'data-callout-title',
+    ],
+    code: [
+      ...(defaultSchema.attributes?.code ?? []),
+      ['className', /^(language-.|math-inline|math-display)$/] as [
+        string,
+        RegExp,
+      ],
+    ],
+    span: [
+      ...(defaultSchema.attributes?.span ?? []),
+      ['className', /^(math-inline|math-display)$/] as [string, RegExp],
+    ],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ['className', /^(math-inline|math-display)$/] as [string, RegExp],
+    ],
+    ul: [
+      ...(defaultSchema.attributes?.ul ?? []),
+      ['className', 'contains-task-list'] as [string, string],
+    ],
+    li: [
+      ...(defaultSchema.attributes?.li ?? []),
+      ['className', 'task-list-item'] as [string, string],
+    ],
+    input: [
+      ...(defaultSchema.attributes?.input ?? []),
+      ['type', 'checkbox'] as [string, string],
+      'checked',
+      'disabled',
+    ],
+  },
+};
+
+const markdownProcessor = unified()
+  .use(remarkParse)
+  .use(remarkFrontmatter, ['yaml'])
+  .use(remarkGfm)
+  .use(remarkMath)
+  .use(remarkCallout)
+  .use(remarkRehype)
+  .use(rehypeSourceLine)
+  .use(rehypeSanitize, sanitizeSchema)
+  .use(rehypeSlug)
+  .use(rehypeKatex, { strict: false, throwOnError: false })
+  .use(rehypeHighlight, { detect: true, ignoreMissing: true });
+
+interface MdastYamlNode {
+  type: string;
+  value?: string;
+}
+
+function extractFrontmatter(mdast: {
+  children?: MdastYamlNode[];
+}): FrontmatterInfo | null {
+  const yamlNode = mdast.children?.find((node) => node.type === 'yaml');
+  if (!yamlNode || typeof yamlNode.value !== 'string') return null;
+
+  const raw = yamlNode.value;
+  try {
+    const parsed = yaml.load(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { raw, data: parsed as Record<string, unknown> };
+    }
+    if (parsed === null || parsed === undefined) {
+      return { raw, data: {} };
+    }
+    return { raw, data: { value: parsed } };
+  } catch (err) {
+    return {
+      raw,
+      data: null,
+      parseError: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+interface HastTextOrElement {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastTextOrElement[];
+}
+
+function extractHastText(node: HastTextOrElement): string {
+  if (node.type === 'text') return node.value ?? '';
+  if (!node.children) return '';
+  return node.children.map(extractHastText).join('');
+}
+
+function extractTocFromHast(hast: unknown): TocItem[] {
+  const items: TocItem[] = [];
+  visit(hast as never, 'element', (node: HastTextOrElement) => {
+    if (!node.tagName || !/^h[1-6]$/.test(node.tagName)) return;
+    const depth = Number.parseInt(node.tagName.slice(1), 10);
+    const id =
+      typeof node.properties?.id === 'string' ? node.properties.id : '';
+    const rawLine = node.properties?.dataSourceLine;
+    const line =
+      typeof rawLine === 'number'
+        ? rawLine
+        : Number.parseInt(String(rawLine ?? '1'), 10) || 1;
+    const text = extractHastText(node).trim();
+    if (text && id) {
+      items.push({ id, text, depth, line });
+    }
+  });
+  return items;
+}
+
+function extractReactText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractReactText).join('');
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractReactText(node.props.children);
+  }
+  return '';
+}
+
+export function compileMarkdownToHast(markdown: string) {
+  const mdast = markdownProcessor.parse(markdown);
+  return markdownProcessor.runSync(mdast);
+}
+
+function stripKeyProp<T extends object>(props: T): Omit<T, 'key'> {
+  const clean: Record<string, unknown> = {};
+  for (const propName of Object.keys(props)) {
+    if (propName !== 'key') {
+      clean[propName] = (props as Record<string, unknown>)[propName];
+    }
+  }
+  return clean as Omit<T, 'key'>;
+}
+
+function SafeAnchor(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const withoutKey = stripKeyProp(props);
+  const { href, children, onClick, ...rest } = withoutKey;
+
+  const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(e);
+    if (!href) return;
+
+    if (href.startsWith('#')) {
+      e.preventDefault();
+      const targetId = decodeURIComponent(href.slice(1));
+      const el = document.getElementById(targetId);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
+      e.preventDefault();
+      void openExternalUrl(href);
+    }
+  };
+
+  return jsx('a', {
+    ...rest,
+    href,
+    onClick: handleClick,
+    children,
+  });
+}
+
+export function compileMarkdown(
+  markdown: string,
+  callbacks?: MarkdownRenderCallbacks,
+): CompiledMarkdownResult {
+  const mdast = markdownProcessor.parse(markdown);
+  const frontmatter = extractFrontmatter(
+    mdast as unknown as { children?: MdastYamlNode[] },
+  );
+  const hast = markdownProcessor.runSync(mdast);
+  const toc = extractTocFromHast(hast);
+
+  const content = toJsxRuntime(hast as never, {
+    Fragment,
+    jsx: jsx as never,
+    jsxs: jsxs as never,
+    components: {
+      a: SafeAnchor,
+      blockquote: (
+        props: React.BlockquoteHTMLAttributes<HTMLQuoteElement> & {
+          'data-callout'?: string;
+          'data-callout-title'?: string;
+        },
+      ) => {
+        const rest = stripKeyProp(props);
+        const calloutType = rest['data-callout'] as CalloutType | undefined;
+        if (calloutType) {
+          return jsx(CalloutBlock, {
+            type: calloutType,
+            title: rest['data-callout-title'],
+            children: rest.children,
+          });
+        }
+        return jsx('blockquote', rest);
+      },
+      pre: (
+        props: React.HTMLAttributes<HTMLPreElement> & {
+          'data-source-line'?: number | string;
+        },
+      ) => {
+        const rest = stripKeyProp(props);
+        const rawSourceLine = rest['data-source-line'];
+        const sourceLine =
+          rawSourceLine !== undefined
+            ? Number.parseInt(String(rawSourceLine), 10)
+            : undefined;
+
+        const child = Array.isArray(rest.children)
+          ? rest.children[0]
+          : rest.children;
+
+        if (
+          isValidElement<{ className?: string; children?: ReactNode }>(child) &&
+          child.type === 'code'
+        ) {
+          const className = child.props.className ?? '';
+          const rawCode = extractReactText(child.props.children).replace(
+            /\n$/,
+            '',
+          );
+
+          if (className.includes('language-mermaid')) {
+            return jsx(MermaidBlock, {
+              code: rawCode,
+              theme: callbacks?.resolvedTheme ?? 'light',
+              sourceLine: Number.isFinite(sourceLine) ? sourceLine : undefined,
+              onOpenLightbox: callbacks?.onOpenMermaidLightbox,
+            });
+          }
+
+          // Skip special CodeBlock wrapper for display math if any pre wraps it
+          if (!className.includes('math-display')) {
+            const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className);
+            const language = langMatch?.[1];
+            return jsx(CodeBlock, {
+              language,
+              rawCode,
+              sourceLine: Number.isFinite(sourceLine) ? sourceLine : undefined,
+              children: rest.children,
+            });
+          }
+        }
+
+        return jsx('pre', rest);
+      },
+      input: (
+        props: InputHTMLAttributes<HTMLInputElement> & {
+          'data-source-line'?: number | string;
+        },
+      ) => {
+        const withoutKey = stripKeyProp(props);
+        const {
+          type,
+          checked,
+          disabled: _disabled,
+          'data-source-line': rawLine,
+          ...rest
+        } = withoutKey;
+
+        const line =
+          rawLine !== undefined ? Number.parseInt(String(rawLine), 10) : NaN;
+
+        if (
+          type === 'checkbox' &&
+          Number.isFinite(line) &&
+          callbacks?.onToggleCheckbox
+        ) {
+          return jsx('input', {
+            ...rest,
+            type: 'checkbox',
+            checked: Boolean(checked),
+            disabled: false,
+            className: 'cursor-pointer',
+            onChange: () => callbacks.onToggleCheckbox?.(line),
+          });
+        }
+
+        return jsx('input', withoutKey);
+      },
+      img: (props: ImgHTMLAttributes<HTMLImageElement>) => {
+        const withoutKey = stripKeyProp(props);
+        const { src, alt, className, onClick, ...rest } = withoutKey;
+        const resolvedSrc = src ? resolveImageSrc(src, callbacks?.docPath) : src;
+        return jsx('img', {
+          ...rest,
+          src: resolvedSrc,
+          alt,
+          'data-raw-src': src,
+          className: [className, 'cursor-zoom-in'].filter(Boolean).join(' '),
+          onClick: (e: React.MouseEvent<HTMLImageElement>) => {
+            onClick?.(e);
+            if (resolvedSrc && callbacks?.onOpenImageLightbox) {
+              callbacks.onOpenImageLightbox(resolvedSrc, alt);
+            }
+          },
+        });
+      },
+    },
+  });
+
+  return { content, toc, frontmatter };
+}
+
+export function renderMarkdownToReact(
+  markdown: string,
+  callbacks?: MarkdownRenderCallbacks,
+): ReactNode {
+  return compileMarkdown(markdown, callbacks).content;
+}

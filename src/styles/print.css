@@ -1,0 +1,50 @@
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .no-print,
+  .md-code-copy-btn,
+  .md-mermaid-expand-btn,
+  .md-viewer-search-bar {
+    display: none !important;
+  }
+
+  .md-print-container {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .md-prose {
+    max-width: none !important;
+    color: #111827 !important;
+  }
+
+  .md-prose pre,
+  .md-prose table,
+  .md-callout,
+  .md-mermaid-card,
+  .md-code-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .md-prose h1,
+  .md-prose h2,
+  .md-prose h3,
+  .md-prose h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}
