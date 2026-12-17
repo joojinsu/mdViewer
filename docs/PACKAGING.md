@@ -43,8 +43,9 @@ wsl --install -d Ubuntu
 ```bash
 sudo apt-get update
 sudo apt-get install -y build-essential curl wget file rsync \
-  libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
 
+# (참고: 구버전 Ubuntu 22.04에서는 libappindicator3-dev 또는 libayatana-appindicator3-dev 모두 사용 가능하며, Ubuntu 24.04 이상에서는 libayatana-appindicator3-dev를 사용합니다.)
 # Node.js 22 & Rust stable 설치 (미설치 시)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
@@ -85,7 +86,7 @@ macOS `.dmg` 번들은 Apple SDK/hdiutil 제약상 macOS 환경이 필요합니�
 
 | 파일명 | 크기 | SHA-256 |
 | :--- | :--- | :--- |
-| `mdViewer_0.1.0_x64-setup.exe` | 4,912,707 bytes (4.69 MiB) | `e10c850e0e7a15a6d14dbba8a516fba6d624cef6ef8cf49419b833a552dc969a` |
-| `mdViewer_0.1.0_x64_en-US.msi` | 6,144,000 bytes (5.86 MiB) | `b335f0d56b896628eb7fee5ea6e6f3a714cf77aa766c00cae994da90f28d12dd` |
-| `mdViewer-0.1.0-win-x64-portable.zip` | 5,750,582 bytes (5.48 MiB) | `22163e8c09f9abafe71bf7a4a9557de0110026cc4ff0d65e942e6b217d88766b` |
+| `mdViewer_0.1.0_x64-setup.exe` | 4,917,584 bytes (4.69 MiB) | `8844cc10642c8f6c81f5355125c53f859078e3d1bab624f673c63b2de4f2b977` |
+| `mdViewer_0.1.0_x64_en-US.msi` | 6,172,672 bytes (5.89 MiB) | `e952df4697e2f9e308a026e156d8be6501cea2a9c13111af1f05c7a78713c557` |
+| `mdViewer-0.1.0-win-x64-portable.zip` | 5,755,868 bytes (5.49 MiB) | `69cca19a5b3ab26541a657d4aeb57a6bd969a3f34b5dad7f783ff99b60a48b48` |
 | `SHA256SUMS.txt` | 298 bytes | 위 3종 체크섬 포함 |
