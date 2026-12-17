@@ -10,9 +10,11 @@ import {
 import { Plus } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import {
+  adjustRangeAfterDocChange,
+  appendNewBlock,
+  estimateCursorOffset,
   extractLines,
   replaceLines,
-  appendNewBlock,
   type SourceLineRange,
 } from '../../lib/markdown/blockEditor';
 import {
@@ -21,8 +23,10 @@ import {
 } from '../../lib/editor/tableParser';
 import {
   compileMarkdown,
+  type EditableBlockKind,
   type TocItem,
 } from '../../lib/markdown/pipeline';
+import type { CalloutType } from '../../lib/markdown/remarkCallout';
 import {
   collectPreviewAnchors,
   computeEditorTopLine,
@@ -101,72 +105,247 @@ export const MarkdownPreview = forwardRef<
   const [searchQuery, setSearchQuery] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
   const [totalMatches, setTotalMatches] = useState(0);
-  const [editingRange, setEditingRange] = useState<SourceLineRange | null>(
-    null,
-  );
+  const [editingSession, setEditingSession] = useState<{
+    range: SourceLineRange;
+    kind: EditableBlockKind;
+    calloutType?: CalloutType;
+    initialCursor: 'start' | 'end' | number;
+  } | null>(null);
   const [addingNewBlock, setAddingNewBlock] = useState(false);
   const [tableEditTarget, setTableEditTarget] = useState<DetectedTable | null>(
     null,
   );
 
+  const activeDraftRef = useRef<{
+    range: SourceLineRange;
+    initialValue: string;
+    draft: string;
+  } | null>(null);
+  const newBlockDraftRef = useRef('');
+
   const canEditBlocks = Boolean(isEditable && isViewMode && onUpdateContent);
 
   useEffect(() => {
     if (!canEditBlocks) {
-      setEditingRange(null);
+      activeDraftRef.current = null;
+      newBlockDraftRef.current = '';
+      setEditingSession(null);
       setAddingNewBlock(false);
       setTableEditTarget(null);
     }
   }, [canEditBlocks]);
 
   useEffect(() => {
-    setEditingRange(null);
+    activeDraftRef.current = null;
+    newBlockDraftRef.current = '';
+    setEditingSession(null);
     setAddingNewBlock(false);
     setTableEditTarget(null);
   }, [docPath]);
 
+  const commitActiveEdit = useCallback((): {
+    prevDoc: string;
+    nextDoc: string;
+    editedRange: SourceLineRange | null;
+  } => {
+    const active = activeDraftRef.current;
+    activeDraftRef.current = null;
+    if (!active) {
+      return { prevDoc: content, nextDoc: content, editedRange: null };
+    }
+    if (active.draft !== active.initialValue) {
+      const nextDoc = replaceLines(content, active.range, active.draft);
+      onUpdateContent?.(nextDoc);
+      return { prevDoc: content, nextDoc, editedRange: active.range };
+    }
+    return { prevDoc: content, nextDoc: content, editedRange: null };
+  }, [content, onUpdateContent]);
+
+  useEffect(() => {
+    if (!canEditBlocks || (!editingSession && !addingNewBlock)) return;
+
+    const handleOutsideMouseDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.md-live-editor')) return;
+      if (target.closest('[data-edit-block-btn="true"]')) return;
+
+      if (articleRef.current?.contains(target)) {
+        if (addingNewBlock) {
+          const text = newBlockDraftRef.current;
+          newBlockDraftRef.current = '';
+          if (text.trim().length > 0) {
+            onUpdateContent?.(appendNewBlock(content, text));
+          }
+          setAddingNewBlock(false);
+        }
+        return;
+      }
+
+      if (editingSession) {
+        commitActiveEdit();
+        setEditingSession(null);
+      }
+      if (addingNewBlock) {
+        const text = newBlockDraftRef.current;
+        newBlockDraftRef.current = '';
+        if (text.trim().length > 0) {
+          onUpdateContent?.(appendNewBlock(content, text));
+        }
+        setAddingNewBlock(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideMouseDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideMouseDown);
+    };
+  }, [
+    addingNewBlock,
+    canEditBlocks,
+    commitActiveEdit,
+    content,
+    editingSession,
+    onUpdateContent,
+  ]);
+
+  const beginSessionForRange = useCallback(
+    (
+      docText: string,
+      range: SourceLineRange,
+      kind: EditableBlockKind,
+      calloutType: CalloutType | undefined,
+      initialCursor: 'start' | 'end' | number,
+    ) => {
+      const initialValue = extractLines(docText, range);
+      activeDraftRef.current = {
+        range,
+        initialValue,
+        draft: initialValue,
+      };
+      setAddingNewBlock(false);
+      setTableEditTarget(null);
+      setEditingSession({ range, kind, calloutType, initialCursor });
+    },
+    [],
+  );
+
+  const compiledRef = useRef<ReturnType<typeof compileMarkdown> | null>(null);
+
   const handleStartEditBlock = useCallback(
     (range: SourceLineRange) => {
       if (!canEditBlocks) return;
-      setAddingNewBlock(false);
-      setTableEditTarget(null);
-      setEditingRange(range);
+      const { prevDoc, nextDoc, editedRange } = commitActiveEdit();
+      const adjusted = editedRange
+        ? adjustRangeAfterDocChange(range, editedRange, prevDoc, nextDoc)
+        : range;
+      const matched = compiledRef.current?.blocks.find(
+        (b) => b.startLine === range.startLine && b.endLine === range.endLine,
+      );
+      beginSessionForRange(
+        nextDoc,
+        adjusted,
+        matched?.kind ?? 'code',
+        matched?.calloutType,
+        'end',
+      );
     },
-    [canEditBlocks],
+    [beginSessionForRange, canEditBlocks, commitActiveEdit],
   );
+
+  const handleNavigateAdjacent = useCallback(
+    (direction: 'prev' | 'next', currentDraft: string) => {
+      if (!editingSession) return;
+      const initialValue = extractLines(content, editingSession.range);
+      const changed = currentDraft !== initialValue;
+      const nextDoc = changed
+        ? replaceLines(content, editingSession.range, currentDraft)
+        : content;
+      const nextBlocks = compileMarkdown(nextDoc).blocks.filter(
+        (b) => b.kind !== 'table' && b.kind !== 'mermaid',
+      );
+
+      const lineDelta =
+        nextDoc.split(/\r?\n/).length - content.split(/\r?\n/).length;
+
+      const neighbor =
+        direction === 'prev'
+          ? [...nextBlocks]
+              .reverse()
+              .find((b) => b.endLine < editingSession.range.startLine)
+          : nextBlocks.find(
+              (b) => b.startLine > editingSession.range.endLine + lineDelta,
+            );
+
+      if (!neighbor) {
+        return;
+      }
+
+      if (changed) {
+        onUpdateContent?.(nextDoc);
+      }
+
+      beginSessionForRange(
+        nextDoc,
+        { startLine: neighbor.startLine, endLine: neighbor.endLine },
+        neighbor.kind,
+        neighbor.calloutType,
+        direction === 'prev' ? 'end' : 'start',
+      );
+    },
+    [beginSessionForRange, content, editingSession, onUpdateContent],
+  );
+
+  const handleDraftChange = useCallback((nextDraft: string) => {
+    if (activeDraftRef.current) {
+      activeDraftRef.current.draft = nextDraft;
+    }
+  }, []);
 
   const renderInlineEditor = useCallback(
     (range: SourceLineRange) => {
       const initialValue = extractLines(content, range);
-      const detectedTable = findTableAtLine(content, range.startLine);
       return (
         <InlineBlockEditor
           initialValue={initialValue}
-          rangeLabel={t('viewEdit.lineRange', {
-            start: range.startLine,
-            end: range.endLine,
-          })}
+          blockKind={editingSession?.kind ?? 'paragraph'}
+          calloutType={editingSession?.calloutType}
+          initialCursor={editingSession?.initialCursor ?? 'end'}
+          onDraftChange={handleDraftChange}
           onApply={(nextBlockText) => {
+            activeDraftRef.current = null;
             if (nextBlockText !== initialValue) {
               const nextDoc = replaceLines(content, range, nextBlockText);
               onUpdateContent?.(nextDoc);
             }
-            setEditingRange(null);
+            setEditingSession(null);
           }}
-          onCancel={() => setEditingRange(null)}
-          onOpenTableModal={
-            detectedTable
-              ? () => {
-                  setEditingRange(null);
-                  setTableEditTarget(detectedTable);
-                }
-              : undefined
-          }
+          onCancel={() => {
+            activeDraftRef.current = null;
+            setEditingSession(null);
+          }}
+          onNavigateAdjacent={handleNavigateAdjacent}
         />
       );
     },
-    [content, onUpdateContent, t],
+    [
+      content,
+      editingSession?.calloutType,
+      editingSession?.initialCursor,
+      editingSession?.kind,
+      handleDraftChange,
+      handleNavigateAdjacent,
+      onUpdateContent,
+    ],
   );
+
+  const onOpenImageLightbox = useCallback((src: string, alt?: string) => {
+    setLightbox({ kind: 'image', src, alt });
+  }, []);
+
+  const onOpenMermaidLightbox = useCallback((svg: string, code: string) => {
+    setLightbox({ kind: 'mermaid', svg, code });
+  }, []);
 
   const compiled = useMemo(
     () =>
@@ -174,12 +353,10 @@ export const MarkdownPreview = forwardRef<
         docPath,
         resolvedTheme,
         onToggleCheckbox: isEditable ? onToggleCheckbox : undefined,
-        onOpenImageLightbox: (src, alt) =>
-          setLightbox({ kind: 'image', src, alt }),
-        onOpenMermaidLightbox: (svg, code) =>
-          setLightbox({ kind: 'mermaid', svg, code }),
+        onOpenImageLightbox,
+        onOpenMermaidLightbox,
         canEditBlocks,
-        editingRange: canEditBlocks ? editingRange : null,
+        editingRange: canEditBlocks ? (editingSession?.range ?? null) : null,
         onStartEditBlock: handleStartEditBlock,
         renderInlineEditor,
       }),
@@ -187,14 +364,17 @@ export const MarkdownPreview = forwardRef<
       canEditBlocks,
       content,
       docPath,
-      editingRange,
+      editingSession?.range,
       handleStartEditBlock,
       isEditable,
+      onOpenImageLightbox,
+      onOpenMermaidLightbox,
       onToggleCheckbox,
       renderInlineEditor,
       resolvedTheme,
     ],
   );
+  compiledRef.current = compiled;
 
   const totalLines = useMemo(() => content.split('\n').length, [content]);
 
@@ -296,19 +476,32 @@ export const MarkdownPreview = forwardRef<
   const handleArticleClick = (event: React.MouseEvent<HTMLElement>) => {
     if (!canEditBlocks) return;
 
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('.md-live-editor')) return;
+
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) {
+      if (editingSession) {
+        commitActiveEdit();
+        setEditingSession(null);
+      }
       return;
     }
 
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
+    if (target.closest('[data-edit-block-btn="true"]')) {
+      return;
+    }
 
     if (
       target.closest(
-        'a, input, button, img, .md-inline-editor, .md-code-block, .md-mermaid-card, .md-mermaid-error',
+        'a, input, button, img, .md-mermaid-card, .md-mermaid-error',
       )
     ) {
+      if (editingSession) {
+        commitActiveEdit();
+        setEditingSession(null);
+      }
       return;
     }
 
@@ -319,10 +512,22 @@ export const MarkdownPreview = forwardRef<
     while (blockEl && blockEl.parentElement !== article) {
       blockEl = blockEl.parentElement;
     }
-    if (!blockEl || blockEl === article) return;
+    if (!blockEl || blockEl === article) {
+      if (editingSession) {
+        commitActiveEdit();
+        setEditingSession(null);
+      }
+      return;
+    }
 
     const rawStart = blockEl.getAttribute('data-source-line');
-    if (!rawStart) return;
+    if (!rawStart) {
+      if (editingSession) {
+        commitActiveEdit();
+        setEditingSession(null);
+      }
+      return;
+    }
     const startLine = Number.parseInt(rawStart, 10);
     if (!Number.isFinite(startLine)) return;
 
@@ -330,19 +535,69 @@ export const MarkdownPreview = forwardRef<
     const parsedEnd = rawEnd ? Number.parseInt(rawEnd, 10) : startLine;
     const endLine = Number.isFinite(parsedEnd) ? parsedEnd : startLine;
 
+    let clickedText = '';
+    let textOffset = 0;
+    if (typeof document.caretRangeFromPoint === 'function') {
+      const caretRange = document.caretRangeFromPoint(
+        event.clientX,
+        event.clientY,
+      );
+      if (caretRange && caretRange.startContainer.nodeType === Node.TEXT_NODE) {
+        clickedText = caretRange.startContainer.textContent ?? '';
+        textOffset = caretRange.startOffset;
+      }
+    }
+
+    const { prevDoc, nextDoc, editedRange } = commitActiveEdit();
+    const adjusted = editedRange
+      ? adjustRangeAfterDocChange(
+          { startLine, endLine },
+          editedRange,
+          prevDoc,
+          nextDoc,
+        )
+      : { startLine, endLine };
+
     if (blockEl.tagName === 'TABLE') {
-      const detected = findTableAtLine(content, startLine);
+      setEditingSession(null);
+      const detected = findTableAtLine(nextDoc, adjusted.startLine);
       if (detected) {
-        setEditingRange(null);
         setAddingNewBlock(false);
         setTableEditTarget(detected);
         return;
       }
     }
 
-    setAddingNewBlock(false);
-    setTableEditTarget(null);
-    setEditingRange({ startLine, endLine });
+    const matched = compiled.blocks.find(
+      (b) => b.startLine === startLine && b.endLine === endLine,
+    );
+    const kind: EditableBlockKind =
+      matched?.kind ??
+      (blockEl.classList.contains('md-code-block')
+        ? 'code'
+        : blockEl.classList.contains('md-callout')
+          ? 'callout'
+          : blockEl.classList.contains('katex-display')
+            ? 'math'
+            : 'paragraph');
+    const calloutType =
+      matched?.calloutType ??
+      ((blockEl.getAttribute('data-callout') as CalloutType | null) ||
+        undefined);
+
+    const rawBlock = extractLines(nextDoc, adjusted);
+    const initialCursor = estimateCursorOffset(
+      rawBlock,
+      clickedText,
+      textOffset,
+    );
+    beginSessionForRange(
+      nextDoc,
+      adjusted,
+      kind,
+      calloutType,
+      initialCursor,
+    );
   };
 
   const maxWidthMap: Record<ViewerMaxWidth, string> = {
@@ -418,19 +673,31 @@ export const MarkdownPreview = forwardRef<
             {addingNewBlock ? (
               <InlineBlockEditor
                 initialValue=""
+                blockKind="paragraph"
+                initialCursor="start"
+                placeholder={t('viewEdit.newBlockPlaceholder')}
+                onDraftChange={(next) => {
+                  newBlockDraftRef.current = next;
+                }}
                 onApply={(blockText) => {
+                  newBlockDraftRef.current = '';
                   if (blockText.trim().length > 0) {
                     onUpdateContent?.(appendNewBlock(content, blockText));
                   }
                   setAddingNewBlock(false);
                 }}
-                onCancel={() => setAddingNewBlock(false)}
+                onCancel={() => {
+                  newBlockDraftRef.current = '';
+                  setAddingNewBlock(false);
+                }}
               />
             ) : (
               <button
                 type="button"
                 onClick={() => {
-                  setEditingRange(null);
+                  commitActiveEdit();
+                  newBlockDraftRef.current = '';
+                  setEditingSession(null);
                   setTableEditTarget(null);
                   setAddingNewBlock(true);
                 }}

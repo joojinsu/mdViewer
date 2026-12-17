@@ -1,5 +1,7 @@
 import {
+  createContext,
   isValidElement,
+  useContext,
   type AnchorHTMLAttributes,
   type ImgHTMLAttributes,
   type InputHTMLAttributes,
@@ -55,10 +57,35 @@ export interface MarkdownRenderCallbacks {
   renderInlineEditor?: (range: SourceLineRange) => ReactNode;
 }
 
+export type EditableBlockKind =
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'h4'
+  | 'h5'
+  | 'h6'
+  | 'code'
+  | 'mermaid'
+  | 'callout'
+  | 'blockquote'
+  | 'math'
+  | 'table'
+  | 'list'
+  | 'hr'
+  | 'paragraph';
+
+export interface EditableBlockMeta {
+  startLine: number;
+  endLine: number;
+  kind: EditableBlockKind;
+  calloutType?: CalloutType;
+}
+
 export interface CompiledMarkdownResult {
   content: ReactNode;
   toc: TocItem[];
   frontmatter: FrontmatterInfo | null;
+  blocks: EditableBlockMeta[];
 }
 
 type SanitizeSchema = NonNullable<Parameters<typeof rehypeSanitize>[0]>;
@@ -80,7 +107,7 @@ const sanitizeSchema: SanitizeSchema = {
     ],
     code: [
       ...(defaultSchema.attributes?.code ?? []),
-      ['className', /^(language-.|math-inline|math-display)$/] as [
+      ['className', /^(language-[\w+-]+|math-inline|math-display)$/] as [
         string,
         RegExp,
       ],
@@ -110,6 +137,70 @@ const sanitizeSchema: SanitizeSchema = {
   },
 };
 
+function hasClass(node: HastTextOrElement, target: string): boolean {
+  const classes = node.properties?.className;
+  if (Array.isArray(classes)) {
+    return classes.some((item) => String(item) === target);
+  }
+  if (typeof classes === 'string') {
+    return classes.split(/\s+/).includes(target);
+  }
+  return false;
+}
+
+interface MathRangeEntry {
+  start?: number;
+  end?: number;
+}
+
+function rehypeCaptureMathSourceLines() {
+  return (tree: unknown) => {
+    const root = tree as {
+      data?: { mathDisplayRanges?: MathRangeEntry[] };
+    };
+    const ranges: MathRangeEntry[] = [];
+    visit(tree as never, 'element', (node: HastTextOrElement) => {
+      if (node.tagName !== 'pre') return;
+      const firstChild = node.children?.[0];
+      if (
+        !firstChild ||
+        firstChild.type !== 'element' ||
+        firstChild.tagName !== 'code' ||
+        (!hasClass(firstChild, 'math-display') &&
+          !hasClass(firstChild, 'language-math'))
+      ) {
+        return;
+      }
+      ranges.push({
+        start: parseSourceNumber(node.properties?.dataSourceLine),
+        end: parseSourceNumber(node.properties?.dataSourceEnd),
+      });
+    });
+    root.data = root.data ?? {};
+    root.data.mathDisplayRanges = ranges;
+  };
+}
+
+function rehypeRestoreMathSourceLines() {
+  return (tree: unknown) => {
+    const root = tree as {
+      data?: { mathDisplayRanges?: MathRangeEntry[] };
+    };
+    const ranges = root.data?.mathDisplayRanges;
+    if (!ranges || ranges.length === 0) return;
+
+    visit(tree as never, 'element', (node: HastTextOrElement) => {
+      if (!hasClass(node, 'katex-display')) return;
+      if (node.properties?.dataSourceLine !== undefined) return;
+      const next = ranges.shift();
+      if (!next || next.start === undefined) return;
+      node.properties = node.properties ?? {};
+      node.properties.dataSourceLine = next.start;
+      node.properties.dataSourceEnd = next.end ?? next.start;
+    });
+  };
+}
+
 const markdownProcessor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, ['yaml'])
@@ -120,7 +211,9 @@ const markdownProcessor = unified()
   .use(rehypeSourceLine)
   .use(rehypeSanitize, sanitizeSchema)
   .use(rehypeSlug)
+  .use(rehypeCaptureMathSourceLines)
   .use(rehypeKatex, { strict: false, throwOnError: false })
+  .use(rehypeRestoreMathSourceLines)
   .use(rehypeHighlight, { detect: true, ignoreMissing: true });
 
 interface MdastYamlNode {
@@ -254,6 +347,217 @@ function parseSourceNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+const EMPTY_CALLBACKS: MarkdownRenderCallbacks = {};
+const MarkdownRenderContext =
+  createContext<MarkdownRenderCallbacks>(EMPTY_CALLBACKS);
+
+function MarkdownBlockquote(
+  props: React.BlockquoteHTMLAttributes<HTMLQuoteElement> & {
+    'data-callout'?: string;
+    'data-callout-title'?: string;
+    'data-source-line'?: number | string;
+    'data-source-end'?: number | string;
+  },
+) {
+  const rest = stripKeyProp(props);
+  const calloutType = rest['data-callout'] as CalloutType | undefined;
+  const sourceLine = parseSourceNumber(rest['data-source-line']);
+  const sourceEnd = parseSourceNumber(rest['data-source-end']);
+  if (calloutType) {
+    return jsx(CalloutBlock, {
+      type: calloutType,
+      title: rest['data-callout-title'],
+      sourceLine,
+      sourceEnd,
+      children: rest.children,
+    });
+  }
+  return jsx('blockquote', rest);
+}
+
+function MarkdownPre(
+  props: React.HTMLAttributes<HTMLPreElement> & {
+    'data-source-line'?: number | string;
+    'data-source-end'?: number | string;
+  },
+) {
+  const callbacks = useContext(MarkdownRenderContext);
+  const rest = stripKeyProp(props);
+  const sourceLine = parseSourceNumber(rest['data-source-line']);
+  const sourceEnd = parseSourceNumber(rest['data-source-end']);
+  const onEditBlock =
+    callbacks.canEditBlocks &&
+    callbacks.onStartEditBlock &&
+    sourceLine !== undefined
+      ? () =>
+          callbacks.onStartEditBlock?.({
+            startLine: sourceLine,
+            endLine: sourceEnd ?? sourceLine,
+          })
+      : undefined;
+
+  const child = Array.isArray(rest.children)
+    ? rest.children[0]
+    : rest.children;
+
+  if (
+    isValidElement<{ className?: string; children?: ReactNode }>(child) &&
+    child.type === 'code'
+  ) {
+    const className = child.props.className ?? '';
+    const rawCode = extractReactText(child.props.children).replace(/\n$/, '');
+
+    if (className.includes('language-mermaid')) {
+      return jsx(MermaidBlock, {
+        code: rawCode,
+        theme: callbacks.resolvedTheme ?? 'light',
+        sourceLine,
+        sourceEnd,
+        onEditBlock,
+        onOpenLightbox: callbacks.onOpenMermaidLightbox,
+      });
+    }
+
+    // Skip special CodeBlock wrapper for display math if any pre wraps it
+    if (!className.includes('math-display')) {
+      const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className);
+      const language = langMatch?.[1];
+      return jsx(CodeBlock, {
+        language,
+        rawCode,
+        sourceLine,
+        sourceEnd,
+        onEditBlock,
+        children: rest.children,
+      });
+    }
+  }
+
+  return jsx('pre', rest);
+}
+
+function MarkdownInput(
+  props: InputHTMLAttributes<HTMLInputElement> & {
+    'data-source-line'?: number | string;
+  },
+) {
+  const callbacks = useContext(MarkdownRenderContext);
+  const withoutKey = stripKeyProp(props);
+  const {
+    type,
+    checked,
+    disabled: _disabled,
+    'data-source-line': rawLine,
+    ...rest
+  } = withoutKey;
+
+  const line =
+    rawLine !== undefined ? Number.parseInt(String(rawLine), 10) : NaN;
+
+  if (type === 'checkbox' && Number.isFinite(line)) {
+    if (callbacks.onToggleCheckbox) {
+      return jsx('input', {
+        ...rest,
+        type: 'checkbox',
+        checked: Boolean(checked),
+        disabled: false,
+        className: 'cursor-pointer',
+        onChange: () => callbacks.onToggleCheckbox?.(line),
+      });
+    }
+    return jsx('input', {
+      ...rest,
+      type: 'checkbox',
+      checked: Boolean(checked),
+      disabled: true,
+    });
+  }
+
+  return jsx('input', withoutKey);
+}
+
+function MarkdownImg(props: ImgHTMLAttributes<HTMLImageElement>) {
+  const callbacks = useContext(MarkdownRenderContext);
+  const withoutKey = stripKeyProp(props);
+  const { src, alt, className, onClick, ...rest } = withoutKey;
+  const resolvedSrc = src ? resolveImageSrc(src, callbacks.docPath) : src;
+  return jsx('img', {
+    ...rest,
+    src: resolvedSrc,
+    alt,
+    'data-raw-src': src,
+    className: [className, 'cursor-zoom-in'].filter(Boolean).join(' '),
+    onClick: (e: React.MouseEvent<HTMLImageElement>) => {
+      onClick?.(e);
+      if (resolvedSrc && callbacks.onOpenImageLightbox) {
+        callbacks.onOpenImageLightbox(resolvedSrc, alt);
+      }
+    },
+  });
+}
+
+const STABLE_COMPONENTS = {
+  a: SafeAnchor,
+  blockquote: MarkdownBlockquote,
+  pre: MarkdownPre,
+  input: MarkdownInput,
+  img: MarkdownImg,
+};
+
+function classifyEditableBlock(node: HastTextOrElement): EditableBlockKind {
+  const tag = node.tagName;
+  if (
+    tag === 'h1' ||
+    tag === 'h2' ||
+    tag === 'h3' ||
+    tag === 'h4' ||
+    tag === 'h5' ||
+    tag === 'h6'
+  ) {
+    return tag;
+  }
+  if (tag === 'blockquote') {
+    return node.properties?.dataCallout ? 'callout' : 'blockquote';
+  }
+  if (tag === 'pre') {
+    const firstChild = node.children?.[0];
+    if (
+      firstChild &&
+      firstChild.type === 'element' &&
+      hasClass(firstChild, 'language-mermaid')
+    ) {
+      return 'mermaid';
+    }
+    return 'code';
+  }
+  if (tag === 'table') return 'table';
+  if (tag === 'ul' || tag === 'ol') return 'list';
+  if (tag === 'hr') return 'hr';
+  if (hasClass(node, 'katex-display')) return 'math';
+  return 'paragraph';
+}
+
+function extractEditableBlocksFromHast(hast: unknown): EditableBlockMeta[] {
+  const children = (hast as { children?: HastTextOrElement[] }).children;
+  if (!Array.isArray(children)) return [];
+
+  const blocks: EditableBlockMeta[] = [];
+  for (const child of children) {
+    if (child.type !== 'element') continue;
+    const startLine = parseSourceNumber(child.properties?.dataSourceLine);
+    if (startLine === undefined) continue;
+    const endLine =
+      parseSourceNumber(child.properties?.dataSourceEnd) ?? startLine;
+    const kind = classifyEditableBlock(child);
+    const calloutType =
+      typeof child.properties?.dataCallout === 'string'
+        ? (child.properties.dataCallout as CalloutType)
+        : undefined;
+    blocks.push({ startLine, endLine, kind, calloutType });
+  }
+  return blocks;
+}
+
 export function compileMarkdown(
   markdown: string,
   callbacks?: MarkdownRenderCallbacks,
@@ -264,161 +568,17 @@ export function compileMarkdown(
   );
   const hast = markdownProcessor.runSync(mdast);
   const toc = extractTocFromHast(hast);
+  const blocks = extractEditableBlocksFromHast(hast);
 
   const renderHast = (tree: unknown) =>
     toJsxRuntime(tree as never, {
       Fragment,
       jsx: jsx as never,
       jsxs: jsxs as never,
-      components: {
-        a: SafeAnchor,
-        blockquote: (
-          props: React.BlockquoteHTMLAttributes<HTMLQuoteElement> & {
-            'data-callout'?: string;
-            'data-callout-title'?: string;
-            'data-source-line'?: number | string;
-            'data-source-end'?: number | string;
-          },
-        ) => {
-          const rest = stripKeyProp(props);
-          const calloutType = rest['data-callout'] as CalloutType | undefined;
-          const sourceLine = parseSourceNumber(rest['data-source-line']);
-          const sourceEnd = parseSourceNumber(rest['data-source-end']);
-          if (calloutType) {
-            return jsx(CalloutBlock, {
-              type: calloutType,
-              title: rest['data-callout-title'],
-              sourceLine,
-              sourceEnd,
-              children: rest.children,
-            });
-          }
-          return jsx('blockquote', rest);
-        },
-        pre: (
-          props: React.HTMLAttributes<HTMLPreElement> & {
-            'data-source-line'?: number | string;
-            'data-source-end'?: number | string;
-          },
-        ) => {
-          const rest = stripKeyProp(props);
-          const sourceLine = parseSourceNumber(rest['data-source-line']);
-          const sourceEnd = parseSourceNumber(rest['data-source-end']);
-          const onEditBlock =
-            callbacks?.canEditBlocks &&
-            callbacks.onStartEditBlock &&
-            sourceLine !== undefined
-              ? () =>
-                  callbacks.onStartEditBlock?.({
-                    startLine: sourceLine,
-                    endLine: sourceEnd ?? sourceLine,
-                  })
-              : undefined;
-
-          const child = Array.isArray(rest.children)
-            ? rest.children[0]
-            : rest.children;
-
-          if (
-            isValidElement<{ className?: string; children?: ReactNode }>(
-              child,
-            ) &&
-            child.type === 'code'
-          ) {
-            const className = child.props.className ?? '';
-            const rawCode = extractReactText(child.props.children).replace(
-              /\n$/,
-              '',
-            );
-
-            if (className.includes('language-mermaid')) {
-              return jsx(MermaidBlock, {
-                code: rawCode,
-                theme: callbacks?.resolvedTheme ?? 'light',
-                sourceLine,
-                sourceEnd,
-                onEditBlock,
-                onOpenLightbox: callbacks?.onOpenMermaidLightbox,
-              });
-            }
-
-            // Skip special CodeBlock wrapper for display math if any pre wraps it
-            if (!className.includes('math-display')) {
-              const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className);
-              const language = langMatch?.[1];
-              return jsx(CodeBlock, {
-                language,
-                rawCode,
-                sourceLine,
-                sourceEnd,
-                onEditBlock,
-                children: rest.children,
-              });
-            }
-          }
-
-          return jsx('pre', rest);
-        },
-        input: (
-          props: InputHTMLAttributes<HTMLInputElement> & {
-            'data-source-line'?: number | string;
-          },
-        ) => {
-          const withoutKey = stripKeyProp(props);
-          const {
-            type,
-            checked,
-            disabled: _disabled,
-            'data-source-line': rawLine,
-            ...rest
-          } = withoutKey;
-
-          const line =
-            rawLine !== undefined ? Number.parseInt(String(rawLine), 10) : NaN;
-
-          if (type === 'checkbox' && Number.isFinite(line)) {
-            if (callbacks?.onToggleCheckbox) {
-              return jsx('input', {
-                ...rest,
-                type: 'checkbox',
-                checked: Boolean(checked),
-                disabled: false,
-                className: 'cursor-pointer',
-                onChange: () => callbacks.onToggleCheckbox?.(line),
-              });
-            }
-            return jsx('input', {
-              ...rest,
-              type: 'checkbox',
-              checked: Boolean(checked),
-              disabled: true,
-            });
-          }
-
-          return jsx('input', withoutKey);
-        },
-        img: (props: ImgHTMLAttributes<HTMLImageElement>) => {
-          const withoutKey = stripKeyProp(props);
-          const { src, alt, className, onClick, ...rest } = withoutKey;
-          const resolvedSrc = src ? resolveImageSrc(src, callbacks?.docPath) : src;
-          return jsx('img', {
-            ...rest,
-            src: resolvedSrc,
-            alt,
-            'data-raw-src': src,
-            className: [className, 'cursor-zoom-in'].filter(Boolean).join(' '),
-            onClick: (e: React.MouseEvent<HTMLImageElement>) => {
-              onClick?.(e);
-              if (resolvedSrc && callbacks?.onOpenImageLightbox) {
-                callbacks.onOpenImageLightbox(resolvedSrc, alt);
-              }
-            },
-          });
-        },
-      },
+      components: STABLE_COMPONENTS as never,
     });
 
-  let content: ReactNode;
+  let renderedContent: ReactNode;
   const editingRange = callbacks?.editingRange;
   const hastChildren = (hast as unknown as { children?: HastTextOrElement[] })
     .children;
@@ -442,7 +602,7 @@ export function compileMarkdown(
     if (matchIndex !== -1) {
       const beforeTree = { type: 'root', children: hastChildren.slice(0, matchIndex) };
       const afterTree = { type: 'root', children: hastChildren.slice(matchIndex + 1) };
-      content = jsxs(Fragment, {
+      renderedContent = jsxs(Fragment, {
         children: [
           renderHast(beforeTree),
           callbacks.renderInlineEditor(editingRange),
@@ -450,13 +610,18 @@ export function compileMarkdown(
         ],
       });
     } else {
-      content = renderHast(hast);
+      renderedContent = renderHast(hast);
     }
   } else {
-    content = renderHast(hast);
+    renderedContent = renderHast(hast);
   }
 
-  return { content, toc, frontmatter };
+  const content = jsx(MarkdownRenderContext.Provider, {
+    value: callbacks ?? EMPTY_CALLBACKS,
+    children: renderedContent,
+  });
+
+  return { content, toc, frontmatter, blocks };
 }
 
 export function renderMarkdownToReact(

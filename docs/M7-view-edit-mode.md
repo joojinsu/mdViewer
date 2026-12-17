@@ -30,12 +30,15 @@
 - `replaceLines(docText, range, replacement)`: 해당 라인 범위를 수정된 마크다운으로 치환 (빈 문자열 입력 시 블록 제거 및 여분 공백 정리)
 - `appendNewBlock(docText, blockText)`: 문서 끝에 빈 줄 구분 후 새 블록 추가
 
-### 2.3 보기 모드 인라인 편집 (`InlineBlockEditor` + `pipeline.ts` + `MarkdownPreview.tsx`)
-- `pipeline.ts`의 `MarkdownRenderCallbacks`에 `canEditBlocks`, `editingRange`, `onStartEditBlock`, `renderInlineEditor` 콜백 추가
-- `rehypeSourceLine`이 부착한 `dataSourceLine`, `dataSourceEnd`를 기반으로 HAST 루트 직계 블록 중 `editingRange`와 일치하는 블록을 `<InlineBlockEditor>`로 치환 렌더링 (나머지 블록은 정상 마크다운 렌더링 유지)
-- 디스플레이 수식(`math-display` -> `span.katex-display`) 등 `rehypeKatex` 변환 후에도 `data-source-line`/`data-source-end`가 유지되도록 보완
-- 클릭 예외 처리: 링크(`a`), 체크박스(`input`), 버튼(`button`), 이미지(`img`), 텍스트 드래그 선택 시에는 인라인 편집을 열지 않음
-- 인라인 편집 단축키: `Ctrl/Cmd+Enter` 적용, `Esc` 취소, `Tab` 2칸 들여쓰기, 에디터 외부 클릭 시 자동 적용
+### 2.3 보기 모드 보더리스 커서 편집 (`InlineBlockEditor` + `pipeline.ts` + `MarkdownPreview.tsx`)
+- **보더리스 라이브 프리뷰 (Typora/Obsidian 스타일)**: 테두리·툴바·적용/취소 박스 없이 클릭한 블록의 글꼴·크기·여백을 유지한 투명 `<textarea>`(`md-live-editor`)로 그 자리에서 커서가 바로 진입합니다.
+- **대상별 상호작용**:
+  - 문단·제목·목록·인용문·콜아웃(`NOTE`/`TIP`/`IMPORTANT`/`WARNING`/`CAUTION`)·수식(`$$...$$`)·코드 본문 클릭 시 즉시 보더리스 커서 편집 진입 (`data-edit-block-btn` 호버 `[편집]` 버튼 지원 포함).
+  - 표(`<table>`) 클릭 시 `TableEditorModal`, Mermaid 다이어그램 호버 `[편집]` 클릭 시 보더리스 커서 편집, 링크·체크박스·복사 버튼·이미지/Mermaid 확대는 기존 동작 유지.
+- **연속 편집 및 안정화**:
+  - `pipeline.ts`에서 `MarkdownRenderContext` + 모듈 레벨 `STABLE_COMPONENTS`를 사용하여 스크롤·목차·상태 갱신 시 콜아웃과 코드 블록이 리마운트되며 클릭/편집이 유실되는 현상을 제거했습니다.
+  - `rehypeCaptureMathSourceLines` / `rehypeRestoreMathSourceLines`를 추가해 `rehypeKatex` 변환 후에도 디스플레이 수식(`katex-display`)에 `data-source-line`/`data-source-end`가 유지됩니다.
+  - 다른 블록 클릭 시 기존 블록을 원자적으로 저장(`adjustRangeAfterDocChange`)하고 클릭 지점과 가장 가까운 커서 위치(`estimateCursorOffset`)로 즉시 전환하며, 첫 줄 `↑` / 마지막 줄 `↓` 이동, `Ctrl/Cmd+Enter` 적용, `Esc` 취소, `Tab` 2칸 들여쓰기, 바깥 여백 클릭 저장을 지원합니다.
 
 ## 3. 수정 및 추가 파일 목록
 - `docs/M7-view-edit-mode.md` (신규)
@@ -59,7 +62,8 @@
 
 ## 5. 검증 결과
 - `npx tsc --noEmit`: 오류 0건 통과
-- `npm run test`: Vitest **14개 테스트 파일 / 40개 테스트 모두 통과** (`blockEditor.test.ts` 4개, `pipeline.test.tsx` 8개 포함)
+- `npm run test`: Vitest **14개 테스트 파일 / 43개 테스트 모두 통과** (`blockEditor.test.ts` 6개, `pipeline.test.tsx` 9개 포함)
 - `npm run build`: `tsc --noEmit && vite build` 프로덕션 번들 빌드 성공 (`dist/index.html` 및 애셋 생성)
 - `cargo test --manifest-path src-tauri/Cargo.toml --offline`: Rust 단위 테스트 **8 passed / 0 failed** 통과
+- `cargo build --manifest-path src-tauri\Cargo.toml --release --features custom-protocol --offline`: 단독 실행 릴리스 바이너리(`src-tauri/target/release/mdviewer.exe`) 재빌드 완료
 

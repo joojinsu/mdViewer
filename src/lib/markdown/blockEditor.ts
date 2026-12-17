@@ -92,3 +92,63 @@ export function appendNewBlock(docText: string, blockText: string): string {
   const trimmedEnd = docText.replace(/(?:\r?\n)+$/, '');
   return `${trimmedEnd}${eol}${eol}${normalizedBlock}`;
 }
+
+/**
+ * Adjusts `target` source line range when an edit to `edited` changes the document's total line count.
+ */
+export function adjustRangeAfterDocChange(
+  target: SourceLineRange,
+  edited: SourceLineRange,
+  prevDoc: string,
+  nextDoc: string,
+): SourceLineRange {
+  if (target.startLine <= edited.endLine) {
+    return target;
+  }
+  const delta = splitLines(nextDoc).length - splitLines(prevDoc).length;
+  if (delta === 0) {
+    return target;
+  }
+  return {
+    startLine: Math.max(1, target.startLine + delta),
+    endLine: Math.max(1, target.endLine + delta),
+  };
+}
+
+/**
+ * Estimates the closest character cursor offset inside `rawMarkdown` for a DOM text click.
+ */
+export function estimateCursorOffset(
+  rawMarkdown: string,
+  clickedText: string,
+  textOffset: number,
+): number {
+  const cleanClicked = clickedText.trim();
+  if (!cleanClicked) {
+    return rawMarkdown.length;
+  }
+
+  const safeOffset = Math.max(0, Math.min(textOffset, clickedText.length));
+  const leadingSpaces = clickedText.length - clickedText.trimStart().length;
+  const trimmedOffset = Math.max(0, safeOffset - leadingSpaces);
+
+  const exactIdx = rawMarkdown.indexOf(clickedText);
+  if (exactIdx !== -1) {
+    return Math.min(rawMarkdown.length, exactIdx + safeOffset);
+  }
+
+  const trimmedIdx = rawMarkdown.indexOf(cleanClicked);
+  if (trimmedIdx !== -1) {
+    return Math.min(rawMarkdown.length, trimmedIdx + trimmedOffset);
+  }
+
+  const anchor = cleanClicked.slice(0, Math.min(16, cleanClicked.length));
+  if (anchor.length >= 3) {
+    const anchorIdx = rawMarkdown.indexOf(anchor);
+    if (anchorIdx !== -1) {
+      return Math.min(rawMarkdown.length, anchorIdx + trimmedOffset);
+    }
+  }
+
+  return rawMarkdown.length;
+}

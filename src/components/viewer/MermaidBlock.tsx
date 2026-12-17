@@ -85,7 +85,11 @@ export function MermaidBlock({
           {onEditBlock && (
             <button
               type="button"
-              onClick={onEditBlock}
+              data-edit-block-btn="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditBlock();
+              }}
               title={t('viewer.editBlock')}
               className="ml-auto inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs hover:bg-black/5 dark:hover:bg-white/10"
             >
@@ -113,6 +117,7 @@ export function MermaidBlock({
           {onEditBlock && (
             <button
               type="button"
+              data-edit-block-btn="true"
               onClick={(e) => {
                 e.stopPropagation();
                 onEditBlock();

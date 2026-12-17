@@ -95,6 +95,7 @@
     "cancel": "취소",
     "openTableEditor": "표 편집기 열기",
     "addBlock": "새 블록 추가",
+    "newBlockPlaceholder": "여기에 마크다운을 입력하세요...",
     "clickToEditHint": "수정 모드: 블록을 클릭하여 인라인 편집할 수 있습니다.",
     "lineRange": "{{start}}~{{end}}줄"
   },

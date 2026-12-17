@@ -95,6 +95,7 @@
     "cancel": "Cancel",
     "openTableEditor": "Open Table Editor",
     "addBlock": "Add new block",
+    "newBlockPlaceholder": "Write Markdown here...",
     "clickToEditHint": "Edit mode: click any block to edit inline.",
     "lineRange": "Lines {{start}}-{{end}}"
   },

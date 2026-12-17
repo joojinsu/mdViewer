@@ -124,6 +124,63 @@ describe('markdown pipeline', () => {
     expect(html).toContain('Footer');
   });
 
+  it('exposes source lines and editable block metadata for callouts, code blocks, and display math', () => {
+    const md = [
+      '> [!NOTE]',
+      '> 참고 블록 내용',
+      '',
+      '> [!IMPORTANT]',
+      '> 중요 블록 내용',
+      '',
+      '```typescript',
+      'const value = 42;',
+      '```',
+      '',
+      '$$',
+      'a^2 + b^2 = c^2',
+      '$$',
+    ].join('\n');
+
+    const compiled = compileMarkdown(md, {
+      canEditBlocks: true,
+      onStartEditBlock: () => {},
+    });
+    expect(compiled.blocks).toEqual([
+      { startLine: 1, endLine: 2, kind: 'callout', calloutType: 'note' },
+      { startLine: 4, endLine: 5, kind: 'callout', calloutType: 'important' },
+      { startLine: 7, endLine: 9, kind: 'code', calloutType: undefined },
+      { startLine: 11, endLine: 13, kind: 'math', calloutType: undefined },
+    ]);
+
+    const html = renderToStaticMarkup(<>{compiled.content}</>);
+    expect(html).toContain('data-callout="note" data-source-line="1" data-source-end="2"');
+    expect(html).toContain('data-callout="important" data-source-line="4" data-source-end="5"');
+    expect(html).toContain('class="md-code-block" data-source-line="7" data-source-end="9"');
+    expect(html).toContain('class="katex-display" data-source-line="11" data-source-end="13"');
+
+    // Editing a callout or display math block swaps it cleanly in-place
+    const editingCallout = compileMarkdown(md, {
+      canEditBlocks: true,
+      editingRange: { startLine: 4, endLine: 5 },
+      renderInlineEditor: (r) => (
+        <div data-testid="callout-slot">{`${r.startLine}-${r.endLine}`}</div>
+      ),
+    });
+    const calloutHtml = renderToStaticMarkup(<>{editingCallout.content}</>);
+    expect(calloutHtml).toContain('data-testid="callout-slot"');
+    expect(calloutHtml).not.toContain('중요 블록 내용');
+
+    const editingMath = compileMarkdown(md, {
+      canEditBlocks: true,
+      editingRange: { startLine: 11, endLine: 13 },
+      renderInlineEditor: (r) => (
+        <div data-testid="math-slot">{`${r.startLine}-${r.endLine}`}</div>
+      ),
+    });
+    const mathHtml = renderToStaticMarkup(<>{editingMath.content}</>);
+    expect(mathHtml).toContain('data-testid="math-slot"');
+  });
+
   it('sanitizes dangerous script tags and event handlers', () => {
     const md =
       'Hello <script>alert(1)</script><img src="x" onerror="alert(2)" />';

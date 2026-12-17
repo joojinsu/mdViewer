@@ -160,6 +160,17 @@ export function App() {
     [activeTab.content, activeTab.id, updateContent],
   );
 
+  const handleUpdateActiveContent = useCallback(
+    (next: string) => {
+      updateContent(activeTab.id, next);
+    },
+    [activeTab.id, updateContent],
+  );
+
+  const handleCloseViewerSearch = useCallback(() => {
+    setViewerSearchOpen(false);
+  }, []);
+
   const handleSelectTocItem = useCallback(
     (item: TocItem) => {
       setActiveHeadingId(item.id);
@@ -605,13 +616,13 @@ export function App() {
       resolvedTheme={resolvedTheme}
       isEditable={isEditable}
       isViewMode={viewMode === 'view'}
-      onUpdateContent={(next) => updateContent(activeTab.id, next)}
+      onUpdateContent={handleUpdateActiveContent}
       onScrollLine={handlePreviewScrollLine}
       onToggleCheckbox={handleToggleCheckbox}
       onTocChange={setToc}
       onActiveHeadingChange={setActiveHeadingId}
       searchOpen={viewerSearchOpen}
-      onCloseSearch={() => setViewerSearchOpen(false)}
+      onCloseSearch={handleCloseViewerSearch}
     />
   );
 

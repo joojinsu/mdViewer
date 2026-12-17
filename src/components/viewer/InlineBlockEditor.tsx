@@ -1,67 +1,60 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Table2, X } from 'lucide-react';
-import { useI18n } from '../../i18n';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { EditableBlockKind } from '../../lib/markdown/pipeline';
+import type { CalloutType } from '../../lib/markdown/remarkCallout';
 
 interface InlineBlockEditorProps {
   initialValue: string;
-  rangeLabel?: string;
+  blockKind?: EditableBlockKind;
+  calloutType?: CalloutType;
+  initialCursor?: 'start' | 'end' | number;
+  placeholder?: string;
+  onDraftChange?: (draft: string) => void;
   onApply: (nextValue: string) => void;
   onCancel: () => void;
-  onOpenTableModal?: () => void;
+  onNavigateAdjacent?: (direction: 'prev' | 'next', currentDraft: string) => void;
 }
 
 export function InlineBlockEditor({
   initialValue,
-  rangeLabel,
+  blockKind = 'paragraph',
+  calloutType,
+  initialCursor = 'end',
+  placeholder,
+  onDraftChange,
   onApply,
   onCancel,
-  onOpenTableModal,
+  onNavigateAdjacent,
 }: InlineBlockEditorProps) {
-  const { t } = useI18n();
   const [draft, setDraft] = useState(initialValue);
-  const containerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const closedRef = useRef(false);
-  const draftRef = useRef(draft);
-  const onApplyRef = useRef(onApply);
-  draftRef.current = draft;
-  onApplyRef.current = onApply;
 
   useEffect(() => {
     setDraft(initialValue);
     closedRef.current = false;
-  }, [initialValue]);
+    onDraftChange?.(initialValue);
+  }, [initialValue, onDraftChange]);
 
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    ta.focus();
+    ta.focus({ preventScroll: true });
     const len = ta.value.length;
-    ta.setSelectionRange(len, len);
-  }, []);
+    const pos =
+      initialCursor === 'start'
+        ? 0
+        : initialCursor === 'end'
+          ? len
+          : Math.max(0, Math.min(len, initialCursor));
+    ta.setSelectionRange(pos, pos);
+  }, [initialCursor, initialValue]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.max(84, Math.min(480, ta.scrollHeight + 4))}px`;
-  }, [draft]);
-
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const container = containerRef.current;
-      if (!container) return;
-      if (container.contains(event.target as Node)) return;
-      if (closedRef.current) return;
-      closedRef.current = true;
-      onApplyRef.current(draftRef.current);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-    };
-  }, []);
+    ta.style.height = '0px';
+    ta.style.height = `${Math.max(24, ta.scrollHeight)}px`;
+  }, [draft, blockKind]);
 
   const commit = () => {
     if (closedRef.current) return;
@@ -96,69 +89,69 @@ export function InlineBlockEditor({
       const end = ta.selectionEnd ?? 0;
       const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
       setDraft(next);
+      onDraftChange?.(next);
       requestAnimationFrame(() => {
         if (textareaRef.current) {
           textareaRef.current.selectionStart = start + 2;
           textareaRef.current.selectionEnd = start + 2;
         }
       });
+      return;
+    }
+
+    if (event.key === 'ArrowUp' && onNavigateAdjacent) {
+      const ta = event.currentTarget;
+      const start = ta.selectionStart ?? 0;
+      const end = ta.selectionEnd ?? 0;
+      if (start === end && !draft.slice(0, start).includes('\n')) {
+        event.preventDefault();
+        closedRef.current = true;
+        onNavigateAdjacent('prev', draft);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown' && onNavigateAdjacent) {
+      const ta = event.currentTarget;
+      const start = ta.selectionStart ?? 0;
+      const end = ta.selectionEnd ?? 0;
+      if (start === end && !draft.slice(end).includes('\n')) {
+        event.preventDefault();
+        closedRef.current = true;
+        onNavigateAdjacent('next', draft);
+      }
     }
   };
 
+  const wrapperClasses = [
+    'md-live-editor',
+    `md-live-editor-${blockKind}`,
+    blockKind === 'callout' && calloutType
+      ? `md-callout md-callout-${calloutType}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <div
-      ref={containerRef}
-      className="md-inline-editor"
+      className={wrapperClasses}
+      data-testid="inline-block-editor"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="md-inline-editor-header">
-        <span className="md-inline-editor-meta">
-          {rangeLabel ? `${rangeLabel} · ` : ''}
-          {t('viewEdit.editingHint')}
-        </span>
-        <div className="md-inline-editor-actions">
-          {onOpenTableModal && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                closedRef.current = true;
-                onOpenTableModal();
-              }}
-              className="md-inline-editor-btn"
-            >
-              <Table2 className="h-3.5 w-3.5" />
-              <span>{t('viewEdit.openTableEditor')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={cancel}
-            className="md-inline-editor-btn"
-          >
-            <X className="h-3.5 w-3.5" />
-            <span>{t('viewEdit.cancel')}</span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={commit}
-            className="md-inline-editor-btn md-inline-editor-btn-primary"
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>{t('viewEdit.apply')}</span>
-          </button>
-        </div>
-      </div>
-
       <textarea
         ref={textareaRef}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        rows={1}
+        placeholder={placeholder}
+        onChange={(e) => {
+          const next = e.target.value;
+          setDraft(next);
+          onDraftChange?.(next);
+        }}
         onKeyDown={handleKeyDown}
         spellCheck={false}
-        className="md-inline-editor-textarea"
+        className="md-live-editor-textarea"
       />
     </div>
   );

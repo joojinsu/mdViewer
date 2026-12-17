@@ -44,7 +44,11 @@ export function CodeBlock({
           {onEditBlock && (
             <button
               type="button"
-              onClick={onEditBlock}
+              data-edit-block-btn="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditBlock();
+              }}
               className="md-code-copy-btn"
               title={t('viewer.editBlock')}
             >
@@ -54,7 +58,11 @@ export function CodeBlock({
           )}
           <button
             type="button"
-            onClick={() => void handleCopy()}
+            data-no-block-edit="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleCopy();
+            }}
             className="md-code-copy-btn"
             title={t('viewer.copyCode')}
           >
