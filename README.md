@@ -24,7 +24,9 @@
 
 ## 주요 기능
 
-### 보기 (View)
+### 보기 (View) & 읽기 전용 보호
+- **기본 보기 모드 + 읽기 전용 잠금**: 앱 시작 시 기본적으로 **보기(View) · 읽기 전용(`Ctrl/Cmd+L`)** 으로 열려 실수로 인한 문서 수정을 방지합니다.
+- **보기 모드 인라인 블록 편집**: **수정 모드** 활성화 시 보기 화면에서 문단·제목·목록·콜아웃 등을 클릭해 그 자리에서 바로 마크다운을 수정(`Ctrl/Cmd+Enter` 적용 / `Esc` 취소)하거나 표 편집기·코드/Mermaid `[편집]`·`[+ 새 블록 추가]`를 사용할 수 있습니다.
 - **3-모드 전환 & 양방향 스크롤 동기화**: `보기(View)` · `분할(Split)` · `원문(Source)` 모드 전환 및 `data-source-line` 기반 앵커 보간 스크롤 동기화
 - **기술문서 풀스펙 렌더링**: GFM(표·체크리스트·각주·취소선), 코드 하이라이팅+원클릭 복사, **Mermaid v11** 다이어그램(+에러 fallback), **KaTeX** 수학 수식, **GitHub 콜아웃** 5종, **YAML Frontmatter** 접이식 카드
 - **인터랙티브 뷰어**: 보기 화면 체크박스 클릭 토글(원문 자동 반영), 이미지 & Mermaid 확대/패닝/SVG 저장 라이트박스
@@ -46,6 +48,7 @@
 | 저장 / 다른 이름으로 저장 | `Ctrl+S` / `Ctrl+Shift+S` | `Cmd+S` / `Cmd+Shift+S` |
 | 탭 닫기 / 닫은 탭 다시 열기 | `Ctrl+W` / `Ctrl+Shift+T` | `Cmd+W` / `Cmd+Shift+T` |
 | 보기 / 분할 / 원문 / 순환 전환 | `Ctrl+1/2/3` / `Ctrl+E` | `Cmd+1/2/3` / `Cmd+E` |
+| 읽기 전용 / 수정 모드 전환 | `Ctrl+L` | `Cmd+L` |
 | 사이드바 토글 / 전체 검색 | `Ctrl+\` / `Ctrl+Shift+G` | `Cmd+\` / `Cmd+Shift+G` |
 | 찾기 / 바꾸기 (에디터) | `Ctrl+F` / `Ctrl+H` | `Cmd+F` / `Cmd+H` |
 | 집중 읽기 모드 / 슬라이드 / 설정 | `F11` (`Ctrl+Shift+F`) / `F5` / `Ctrl+,` | `F11` (`Cmd+Shift+F`) / `F5` / `Cmd+,` |
@@ -88,4 +91,4 @@ cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-pro
 ## 설계 및 마일스톤 문서
 - 전체 설계 명세서: [SPEC.md](./docs/SPEC.md)
 - 패키징 가이드 (Windows · Linux WSL2 · macOS): [PACKAGING.md](./docs/PACKAGING.md)
-- 마일스톤별 구현서: [M1](./docs/M1-implementation.md) · [M2](./docs/M2-implementation.md) · [M3](./docs/M3-implementation.md) · [M4](./docs/M4-implementation.md) · [M5](./docs/M5-implementation.md) · [M6](./docs/M6-implementation.md)
+- 마일스톤별 구현서: [M1](./docs/M1-implementation.md) · [M2](./docs/M2-implementation.md) · [M3](./docs/M3-implementation.md) · [M4](./docs/M4-implementation.md) · [M5](./docs/M5-implementation.md) · [M6](./docs/M6-implementation.md) · [M7](./docs/M7-view-edit-mode.md)

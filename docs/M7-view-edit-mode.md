@@ -1,0 +1,65 @@
+# M7: 기본 보기 모드, 읽기 전용 잠금 및 보기 인라인 블록 편집 구현서
+
+## 1. 목표 및 배경
+기존 `mdViewer`는 기본 모드가 `split`(분할)이며, 별도의 잠금 장치 없이 즉시 편집 가능한 상태였습니다.
+문서 열람 위주의 사용 경험과 안전한 문서 보호를 위해 다음 동작을 구현합니다.
+
+1. **기본값 변경**: 앱 실행 시 기본 모드는 **보기(`view`)**, 기본 편집 상태는 **읽기 전용(`isEditable: false`)** 으로 시작합니다.
+2. **전역 잠금/해제 토글**: `TopBar`와 `StatusBar`, 단축키 `Ctrl/Cmd+L`을 통해 **🔒 읽기 전용** / **✏️ 수정 모드**를 즉시 전환합니다.
+   - 보기(`view`), 분할(`split`), 소스(`source`) 모든 모드에 동일하게 적용됩니다.
+   - **새 문서(`Ctrl/Cmd+N`)** 생성 시에는 즉시 작성할 수 있도록 자동으로 **수정 모드(`isEditable = true`)** 를 활성화합니다.
+3. **보기 모드 인라인 블록 편집 (Live Block Edit)**:
+   - 보기 모드 + 수정 모드일 때, 렌더링된 문서의 블록(문단, 제목, 목록, 인용문, 콜아웃, 수식 등)을 클릭하면 해당 블록이 그 자리에서 인라인 마크다운 편집기로 전환됩니다.
+   - 코드 블록 및 Mermaid 다이어그램은 우상단 호버 `[편집]` 버튼을 제공하여 복사/확대 기능과 충돌하지 않도록 합니다.
+   - 테이블 블록을 클릭하면 기존 `TableEditorModal`을 열어 표 구조를 편집합니다.
+   - 문서 하단의 `[+ 새 블록 추가]` 버튼으로 새 마크다운 블록을 이어서 작성할 수 있습니다.
+4. **분할/소스 모드 읽기 전용 보호**:
+   - 읽기 전용 상태에서는 CodeMirror에 `EditorState.readOnly` 및 `EditorView.editable(false)`를 적용하고, `EditorToolbar`를 숨기며 슬래시 메뉴(`/`)와 이미지 붙여넣기/드롭을 차단합니다.
+   - 에디터 상단에 1줄 안내 배너와 `[수정 모드로 전환]` 버튼을 제공합니다.
+
+## 2. 아키텍처 및 주요 설계
+
+### 2.1 상태 관리 (`useSettingsStore`)
+- `viewMode` 기본값: `'split'` -> `'view'`
+- 신규 상태: `isEditable: boolean` (기본값 `false`), `setEditable(editable: boolean)`, `toggleEditable()`
+- `zustand/persist` 마이그레이션 (`version: 2`): 기존 `version < 2` 사용자 설정에서도 기본 보기 + 읽기 전용(`viewMode: 'view'`, `isEditable: false`)이 적용되도록 마이그레이션합니다.
+
+### 2.2 소스 라인 기반 블록 편집 유틸 (`src/lib/markdown/blockEditor.ts`)
+- `SourceLineRange`: `{ startLine: number; endLine: number }` (1-based inclusive)
+- `extractLines(docText, range)`: `\r\n`과 `\n`을 모두 보존하면서 1-based 라인 범위의 원본 마크다운 추출
+- `replaceLines(docText, range, replacement)`: 해당 라인 범위를 수정된 마크다운으로 치환 (빈 문자열 입력 시 블록 제거 및 여분 공백 정리)
+- `appendNewBlock(docText, blockText)`: 문서 끝에 빈 줄 구분 후 새 블록 추가
+
+### 2.3 보기 모드 인라인 편집 (`InlineBlockEditor` + `pipeline.ts` + `MarkdownPreview.tsx`)
+- `pipeline.ts`의 `MarkdownRenderCallbacks`에 `canEditBlocks`, `editingRange`, `onStartEditBlock`, `renderInlineEditor` 콜백 추가
+- `rehypeSourceLine`이 부착한 `dataSourceLine`, `dataSourceEnd`를 기반으로 HAST 루트 직계 블록 중 `editingRange`와 일치하는 블록을 `<InlineBlockEditor>`로 치환 렌더링 (나머지 블록은 정상 마크다운 렌더링 유지)
+- 디스플레이 수식(`math-display` -> `span.katex-display`) 등 `rehypeKatex` 변환 후에도 `data-source-line`/`data-source-end`가 유지되도록 보완
+- 클릭 예외 처리: 링크(`a`), 체크박스(`input`), 버튼(`button`), 이미지(`img`), 텍스트 드래그 선택 시에는 인라인 편집을 열지 않음
+- 인라인 편집 단축키: `Ctrl/Cmd+Enter` 적용, `Esc` 취소, `Tab` 2칸 들여쓰기, 에디터 외부 클릭 시 자동 적용
+
+## 3. 수정 및 추가 파일 목록
+- `docs/M7-view-edit-mode.md` (신규)
+- `src/lib/markdown/blockEditor.ts` (신규)
+- `src/lib/markdown/blockEditor.test.ts` (신규)
+- `src/components/viewer/InlineBlockEditor.tsx` (신규)
+- `src/stores/useSettingsStore.ts` (수정)
+- `src/i18n/ko.json`, `src/i18n/en.json` (수정)
+- `src/components/viewer/CalloutBlock.tsx`, `CodeBlock.tsx`, `MermaidBlock.tsx` (수정)
+- `src/lib/markdown/pipeline.ts`, `pipeline.test.tsx` (수정)
+- `src/components/viewer/MarkdownPreview.tsx`, `src/styles/markdown.css` (수정)
+- `src/components/editor/CodeMirrorEditor.tsx` (수정)
+- `src/components/layout/TopBar.tsx`, `StatusBar.tsx` (수정)
+- `src/App.tsx`, `README.md` (수정)
+
+## 4. 검증 계획
+1. `npx tsc --noEmit` — TypeScript 타입 오류 0건 확인
+2. `npm run test` — `blockEditor.test.ts`, `pipeline.test.tsx` 등 전체 Vitest 스위트 통과 확인
+3. `npm run build` — Vite 프로덕션 번들 빌드 성공 확인
+4. `cargo test --manifest-path src-tauri/Cargo.toml --offline` — Rust 단위 테스트 통과 확인
+
+## 5. 검증 결과
+- `npx tsc --noEmit`: 오류 0건 통과
+- `npm run test`: Vitest **14개 테스트 파일 / 40개 테스트 모두 통과** (`blockEditor.test.ts` 4개, `pipeline.test.tsx` 8개 포함)
+- `npm run build`: `tsc --noEmit && vite build` 프로덕션 번들 빌드 성공 (`dist/index.html` 및 애셋 생성)
+- `cargo test --manifest-path src-tauri/Cargo.toml --offline`: Rust 단위 테스트 **8 passed / 0 failed** 통과
+

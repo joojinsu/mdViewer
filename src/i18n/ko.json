@@ -13,6 +13,9 @@
     "modeView": "보기",
     "modeSplit": "분할",
     "modeSource": "원문",
+    "readOnly": "읽기 전용",
+    "editMode": "수정 모드",
+    "toggleEditable": "읽기 전용 / 수정 모드 전환 (Ctrl/Cmd+L)",
     "syncScroll": "스크롤 동기화",
     "syncScrollOn": "스크롤 동기화 켜짐",
     "syncScrollOff": "스크롤 동기화 꺼짐",
@@ -83,7 +86,21 @@
     "searchPlaceholder": "문서 내 검색...",
     "noMatches": "0건",
     "prevMatch": "이전 (Shift+Enter)",
-    "nextMatch": "다음 (Enter)"
+    "nextMatch": "다음 (Enter)",
+    "editBlock": "편집"
+  },
+  "viewEdit": {
+    "editingHint": "Ctrl/Cmd+Enter 적용 · Esc 취소 · 바깥 클릭 저장",
+    "apply": "적용",
+    "cancel": "취소",
+    "openTableEditor": "표 편집기 열기",
+    "addBlock": "새 블록 추가",
+    "clickToEditHint": "수정 모드: 블록을 클릭하여 인라인 편집할 수 있습니다.",
+    "lineRange": "{{start}}~{{end}}줄"
+  },
+  "editor": {
+    "readOnlyBanner": "읽기 전용 모드입니다. 문서를 수정하려면 수정 모드로 전환하세요.",
+    "switchToEdit": "수정 모드로 전환"
   },
   "lightbox": {
     "zoomIn": "확대 (+)",

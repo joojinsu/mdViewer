@@ -94,6 +94,36 @@ describe('markdown pipeline', () => {
     expect(html).not.toContain('disabled=""');
   });
 
+  it('disables checkbox toggling when onToggleCheckbox is omitted (read-only)', () => {
+    const md = '- [ ] Locked item';
+    const html = renderToStaticMarkup(<>{renderMarkdownToReact(md)}</>);
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('replaces the targeted top-level block when editingRange and renderInlineEditor are provided', () => {
+    const md = ['# Title', '', 'Target paragraph', '', 'Footer'].join('\n');
+    const html = renderToStaticMarkup(
+      <>
+        {renderMarkdownToReact(md, {
+          canEditBlocks: true,
+          editingRange: { startLine: 3, endLine: 3 },
+          renderInlineEditor: (range) => (
+            <div data-testid="inline-slot">
+              Editing {range.startLine}-{range.endLine}
+            </div>
+          ),
+        })}
+      </>,
+    );
+    expect(html).toContain('<h1');
+    expect(html).toContain('Title');
+    expect(html).toContain('data-testid="inline-slot"');
+    expect(html).toContain('Editing 3-3');
+    expect(html).not.toContain('Target paragraph');
+    expect(html).toContain('Footer');
+  });
+
   it('sanitizes dangerous script tags and event handlers', () => {
     const md =
       'Hello <script>alert(1)</script><img src="x" onerror="alert(2)" />';

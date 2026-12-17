@@ -12,6 +12,7 @@ interface SettingsState {
   language: Language;
   theme: ThemeSetting;
   viewMode: ViewMode;
+  isEditable: boolean;
   splitRatio: number;
   syncScroll: boolean;
   lineNumbers: boolean;
@@ -35,6 +36,8 @@ interface SettingsState {
   setTheme: (theme: ThemeSetting) => void;
   setViewMode: (viewMode: ViewMode) => void;
   cycleViewMode: () => void;
+  setEditable: (editable: boolean) => void;
+  toggleEditable: () => void;
   setSplitRatio: (ratio: number) => void;
   setSyncScroll: (enabled: boolean) => void;
   setLineNumbers: (enabled: boolean) => void;
@@ -70,7 +73,8 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       language: 'ko',
       theme: 'system',
-      viewMode: 'split',
+      viewMode: 'view',
+      isEditable: false,
       splitRatio: 0.5,
       syncScroll: true,
       lineNumbers: true,
@@ -99,6 +103,8 @@ export const useSettingsStore = create<SettingsState>()(
         const nextIndex = (MODE_ORDER.indexOf(current) + 1) % MODE_ORDER.length;
         set({ viewMode: MODE_ORDER[nextIndex] });
       },
+      setEditable: (isEditable) => set({ isEditable }),
+      toggleEditable: () => set({ isEditable: !get().isEditable }),
       setSplitRatio: (ratio) =>
         set({ splitRatio: Math.min(0.8, Math.max(0.2, ratio)) }),
       setSyncScroll: (syncScroll) => set({ syncScroll }),
@@ -131,6 +137,18 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'mdviewer-settings-v1',
+      version: 2,
+      migrate: (persistedState, version) => {
+        const state = (persistedState ?? {}) as Partial<SettingsState>;
+        if (version < 2) {
+          return {
+            ...state,
+            viewMode: 'view',
+            isEditable: false,
+          };
+        }
+        return state;
+      },
     },
   ),
 );

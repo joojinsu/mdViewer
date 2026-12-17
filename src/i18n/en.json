@@ -13,6 +13,9 @@
     "modeView": "View",
     "modeSplit": "Split",
     "modeSource": "Source",
+    "readOnly": "Read Only",
+    "editMode": "Edit Mode",
+    "toggleEditable": "Toggle Read-Only / Edit Mode (Ctrl/Cmd+L)",
     "syncScroll": "Sync Scroll",
     "syncScrollOn": "Sync Scroll On",
     "syncScrollOff": "Sync Scroll Off",
@@ -83,7 +86,21 @@
     "searchPlaceholder": "Find in document...",
     "noMatches": "0/0",
     "prevMatch": "Previous (Shift+Enter)",
-    "nextMatch": "Next (Enter)"
+    "nextMatch": "Next (Enter)",
+    "editBlock": "Edit"
+  },
+  "viewEdit": {
+    "editingHint": "Ctrl/Cmd+Enter apply · Esc cancel · Click outside to save",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "openTableEditor": "Open Table Editor",
+    "addBlock": "Add new block",
+    "clickToEditHint": "Edit mode: click any block to edit inline.",
+    "lineRange": "Lines {{start}}-{{end}}"
+  },
+  "editor": {
+    "readOnlyBanner": "Read-only mode. Switch to Edit Mode to modify this document.",
+    "switchToEdit": "Switch to Edit Mode"
   },
   "lightbox": {
     "zoomIn": "Zoom in (+)",

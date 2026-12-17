@@ -11,10 +11,12 @@ import {
   Hash,
   Link2,
   Link2Off,
+  Lock,
   Maximize2,
   Monitor,
   Moon,
   PanelLeft,
+  Pencil,
   Presentation,
   Save,
   Search,
@@ -70,6 +72,8 @@ export function TopBar({
     setTheme,
     viewMode,
     setViewMode,
+    isEditable,
+    toggleEditable,
     syncScroll,
     setSyncScroll,
     lineNumbers,
@@ -316,6 +320,29 @@ export function TopBar({
             )}
           </button>
         )}
+
+        {/* Read-Only / Edit Mode lock toggle */}
+        <button
+          type="button"
+          onClick={toggleEditable}
+          title={t('topbar.toggleEditable')}
+          data-testid="toggle-editable-btn"
+          className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors"
+          style={{
+            backgroundColor: isEditable ? 'var(--accent-soft)' : 'var(--bg-app)',
+            borderColor: isEditable ? 'var(--accent)' : 'var(--border-subtle)',
+            color: isEditable ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+        >
+          {isEditable ? (
+            <Pencil className="h-3.5 w-3.5" />
+          ) : (
+            <Lock className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden lg:inline">
+            {isEditable ? t('topbar.editMode') : t('topbar.readOnly')}
+          </span>
+        </button>
 
         {/* 3-mode segmented control */}
         <div

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Lock, Pencil } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import type { DocumentTab } from '../../stores/useTabsStore';
@@ -11,6 +12,8 @@ interface StatusBarProps {
 export function StatusBar({ tab, onToggleEol }: StatusBarProps) {
   const { t, language, setLanguage } = useI18n();
   const viewMode = useSettingsStore((s) => s.viewMode);
+  const isEditable = useSettingsStore((s) => s.isEditable);
+  const toggleEditable = useSettingsStore((s) => s.toggleEditable);
 
   const stats = useMemo(() => {
     const trimmed = tab.content.trim();
@@ -65,6 +68,23 @@ export function StatusBar({ tab, onToggleEol }: StatusBarProps) {
         <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
           {modeLabelMap[viewMode]}
         </span>
+        <button
+          type="button"
+          onClick={toggleEditable}
+          title={t('topbar.toggleEditable')}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--bg-hover)]"
+          style={{
+            color: isEditable ? 'var(--accent)' : 'var(--text-secondary)',
+            backgroundColor: isEditable ? 'var(--accent-soft)' : 'transparent',
+          }}
+        >
+          {isEditable ? (
+            <Pencil className="h-3 w-3" />
+          ) : (
+            <Lock className="h-3 w-3" />
+          )}
+          <span>{isEditable ? t('topbar.editMode') : t('topbar.readOnly')}</span>
+        </button>
         <button
           type="button"
           onClick={() => setLanguage(language === 'ko' ? 'en' : 'ko')}

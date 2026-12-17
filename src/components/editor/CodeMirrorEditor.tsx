@@ -45,6 +45,7 @@ import {
 import { useI18n } from '../../i18n';
 import { buildPastedImageFileName } from '../../lib/pathUtils';
 import { isTauriRuntime, saveImageAsset } from '../../lib/tauriApi';
+import { Lock, Pencil } from 'lucide-react';
 import { EditorToolbar } from './EditorToolbar';
 import { SlashMenu } from './SlashMenu';
 import { TableEditorModal } from './TableEditorModal';
@@ -62,6 +63,8 @@ interface CodeMirrorEditorProps {
   fontSize?: number;
   showLineNumbers: boolean;
   wordWrap: boolean;
+  readOnly?: boolean;
+  onEnableEdit?: () => void;
   onChange: (nextValue: string) => void;
   onCursorChange?: (line: number, col: number) => void;
   onScrollTopLine?: (topLine: number) => void;
@@ -136,6 +139,8 @@ export const CodeMirrorEditor = forwardRef<
     fontSize = 14.5,
     showLineNumbers,
     wordWrap,
+    readOnly = false,
+    onEnableEdit,
     onChange,
     onCursorChange,
     onScrollTopLine,
@@ -148,6 +153,9 @@ export const CodeMirrorEditor = forwardRef<
   const viewRef = useRef<EditorView | null>(null);
   const lineNumCompRef = useRef(new Compartment());
   const wrapCompRef = useRef(new Compartment());
+  const readOnlyCompRef = useRef(new Compartment());
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   const [slashState, setSlashState] = useState<SlashTriggerState | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -254,7 +262,7 @@ export const CodeMirrorEditor = forwardRef<
         setIsCursorInTable(Boolean(detected));
 
         // Detect `/` slash command trigger
-        if (sel.empty) {
+        if (!readOnlyRef.current && sel.empty) {
           const textBeforeCursor = line.text.slice(0, sel.head - line.from);
           const match = SLASH_TRIGGER_RE.exec(textBeforeCursor);
           if (match) {
@@ -286,6 +294,10 @@ export const CodeMirrorEditor = forwardRef<
       extensions: [
         lineNumCompRef.current.of(showLineNumbers ? lineNumbersExt() : []),
         wrapCompRef.current.of(wordWrap ? EditorView.lineWrapping : []),
+        readOnlyCompRef.current.of([
+          EditorState.readOnly.of(readOnly),
+          EditorView.editable.of(!readOnly),
+        ]),
         highlightActiveLine(),
         bracketMatching(),
         history(),
@@ -356,6 +368,19 @@ export const CodeMirrorEditor = forwardRef<
       ),
     });
   }, [wordWrap]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: readOnlyCompRef.current.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+      ]),
+    });
+    if (readOnly) {
+      setSlashState(null);
+      setTableModal(null);
+    }
+  }, [readOnly]);
 
   const handleKeyDownCapture = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!slashState) return;
@@ -463,6 +488,7 @@ export const CodeMirrorEditor = forwardRef<
   };
 
   const handlePasteCapture = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (readOnly) return;
     const items = Array.from(e.clipboardData?.items ?? []);
     const imageFiles = items
       .filter((item) => item.type.startsWith('image/'))
@@ -477,6 +503,7 @@ export const CodeMirrorEditor = forwardRef<
   };
 
   const handleDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
+    if (readOnly) return;
     const files = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
       f.type.startsWith('image/'),
     );
@@ -495,12 +522,43 @@ export const CodeMirrorEditor = forwardRef<
       onPasteCapture={handlePasteCapture}
       onDropCapture={handleDropCapture}
     >
-      <EditorToolbar
-        getView={getView}
-        isCursorInTable={isCursorInTable}
-        onOpenTableModal={handleOpenTableModal}
-        onOpenFindReplace={handleOpenFindReplace}
-      />
+      {readOnly ? (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+          data-testid="editor-readonly-banner"
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <Lock className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            <span className="truncate">{t('editor.readOnlyBanner')}</span>
+          </span>
+          {onEnableEdit && (
+            <button
+              type="button"
+              onClick={onEnableEdit}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }}
+            >
+              <Pencil className="h-3 w-3" />
+              <span>{t('editor.switchToEdit')}</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <EditorToolbar
+          getView={getView}
+          isCursorInTable={isCursorInTable}
+          onOpenTableModal={handleOpenTableModal}
+          onOpenFindReplace={handleOpenFindReplace}
+        />
+      )}
 
       <div
         ref={hostRef}

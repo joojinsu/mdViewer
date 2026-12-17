@@ -46,6 +46,9 @@ export function App() {
     viewMode,
     setViewMode,
     cycleViewMode,
+    isEditable,
+    setEditable,
+    toggleEditable,
     splitRatio,
     setSplitRatio,
     syncScroll,
@@ -499,6 +502,7 @@ export function App() {
       } else if (key === 'n' && !e.shiftKey) {
         e.preventDefault();
         newTab(t('topbar.untitled'));
+        setEditable(true);
       } else if (key === 's' && e.shiftKey) {
         e.preventDefault();
         void handleSaveAs();
@@ -536,6 +540,9 @@ export function App() {
       } else if (key === 'e' && !e.shiftKey) {
         e.preventDefault();
         cycleViewMode();
+      } else if (key === 'l' && !e.shiftKey) {
+        e.preventDefault();
+        toggleEditable();
       } else if (key === '\\' && !e.shiftKey) {
         e.preventDefault();
         toggleSidebar();
@@ -558,6 +565,7 @@ export function App() {
     handleSaveAs,
     newTab,
     reopenLastClosedTab,
+    setEditable,
     setFocusMode,
     setSidebarOpen,
     setSidebarTab,
@@ -565,6 +573,7 @@ export function App() {
     settingsOpen,
     slidesOpen,
     t,
+    toggleEditable,
     toggleFocusMode,
     toggleSidebar,
     viewMode,
@@ -579,6 +588,8 @@ export function App() {
       fontSize={editorFontSize}
       showLineNumbers={lineNumbers}
       wordWrap={wordWrap}
+      readOnly={!isEditable}
+      onEnableEdit={() => setEditable(true)}
       onChange={(next) => updateContent(activeTab.id, next)}
       onCursorChange={(line, col) => setCursor(activeTab.id, line, col)}
       onScrollTopLine={handleEditorScrollLine}
@@ -592,6 +603,9 @@ export function App() {
       content={activeTab.content}
       docPath={activeTab.filePath}
       resolvedTheme={resolvedTheme}
+      isEditable={isEditable}
+      isViewMode={viewMode === 'view'}
+      onUpdateContent={(next) => updateContent(activeTab.id, next)}
       onScrollLine={handlePreviewScrollLine}
       onToggleCheckbox={handleToggleCheckbox}
       onTocChange={setToc}
@@ -630,7 +644,10 @@ export function App() {
           activeTabId={activeTab.id}
           onSelectTab={setActiveTab}
           onCloseTab={handleCloseTab}
-          onNewTab={() => newTab(t('topbar.untitled'))}
+          onNewTab={() => {
+            newTab(t('topbar.untitled'));
+            setEditable(true);
+          }}
           onOpenFile={() => void handleOpenFile()}
           onOpenFolder={() => void handleOpenFolder()}
           onSave={() => void handleSave()}

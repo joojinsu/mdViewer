@@ -28,6 +28,7 @@ import {
   MermaidBlock,
   type ResolvedTheme,
 } from '../../components/viewer/MermaidBlock';
+import type { SourceLineRange } from './blockEditor';
 
 export interface TocItem {
   id: string;
@@ -48,6 +49,10 @@ export interface MarkdownRenderCallbacks {
   onOpenImageLightbox?: (src: string, alt?: string) => void;
   onOpenMermaidLightbox?: (svg: string, code: string) => void;
   resolvedTheme?: ResolvedTheme;
+  canEditBlocks?: boolean;
+  editingRange?: SourceLineRange | null;
+  onStartEditBlock?: (range: SourceLineRange) => void;
+  renderInlineEditor?: (range: SourceLineRange) => ReactNode;
 }
 
 export interface CompiledMarkdownResult {
@@ -240,6 +245,15 @@ function SafeAnchor(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
   });
 }
 
+function parseSourceNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Number.parseInt(value, 10);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
 export function compileMarkdown(
   markdown: string,
   callbacks?: MarkdownRenderCallbacks,
@@ -251,133 +265,196 @@ export function compileMarkdown(
   const hast = markdownProcessor.runSync(mdast);
   const toc = extractTocFromHast(hast);
 
-  const content = toJsxRuntime(hast as never, {
-    Fragment,
-    jsx: jsx as never,
-    jsxs: jsxs as never,
-    components: {
-      a: SafeAnchor,
-      blockquote: (
-        props: React.BlockquoteHTMLAttributes<HTMLQuoteElement> & {
-          'data-callout'?: string;
-          'data-callout-title'?: string;
-        },
-      ) => {
-        const rest = stripKeyProp(props);
-        const calloutType = rest['data-callout'] as CalloutType | undefined;
-        if (calloutType) {
-          return jsx(CalloutBlock, {
-            type: calloutType,
-            title: rest['data-callout-title'],
-            children: rest.children,
-          });
-        }
-        return jsx('blockquote', rest);
-      },
-      pre: (
-        props: React.HTMLAttributes<HTMLPreElement> & {
-          'data-source-line'?: number | string;
-        },
-      ) => {
-        const rest = stripKeyProp(props);
-        const rawSourceLine = rest['data-source-line'];
-        const sourceLine =
-          rawSourceLine !== undefined
-            ? Number.parseInt(String(rawSourceLine), 10)
-            : undefined;
-
-        const child = Array.isArray(rest.children)
-          ? rest.children[0]
-          : rest.children;
-
-        if (
-          isValidElement<{ className?: string; children?: ReactNode }>(child) &&
-          child.type === 'code'
-        ) {
-          const className = child.props.className ?? '';
-          const rawCode = extractReactText(child.props.children).replace(
-            /\n$/,
-            '',
-          );
-
-          if (className.includes('language-mermaid')) {
-            return jsx(MermaidBlock, {
-              code: rawCode,
-              theme: callbacks?.resolvedTheme ?? 'light',
-              sourceLine: Number.isFinite(sourceLine) ? sourceLine : undefined,
-              onOpenLightbox: callbacks?.onOpenMermaidLightbox,
-            });
-          }
-
-          // Skip special CodeBlock wrapper for display math if any pre wraps it
-          if (!className.includes('math-display')) {
-            const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className);
-            const language = langMatch?.[1];
-            return jsx(CodeBlock, {
-              language,
-              rawCode,
-              sourceLine: Number.isFinite(sourceLine) ? sourceLine : undefined,
+  const renderHast = (tree: unknown) =>
+    toJsxRuntime(tree as never, {
+      Fragment,
+      jsx: jsx as never,
+      jsxs: jsxs as never,
+      components: {
+        a: SafeAnchor,
+        blockquote: (
+          props: React.BlockquoteHTMLAttributes<HTMLQuoteElement> & {
+            'data-callout'?: string;
+            'data-callout-title'?: string;
+            'data-source-line'?: number | string;
+            'data-source-end'?: number | string;
+          },
+        ) => {
+          const rest = stripKeyProp(props);
+          const calloutType = rest['data-callout'] as CalloutType | undefined;
+          const sourceLine = parseSourceNumber(rest['data-source-line']);
+          const sourceEnd = parseSourceNumber(rest['data-source-end']);
+          if (calloutType) {
+            return jsx(CalloutBlock, {
+              type: calloutType,
+              title: rest['data-callout-title'],
+              sourceLine,
+              sourceEnd,
               children: rest.children,
             });
           }
-        }
-
-        return jsx('pre', rest);
-      },
-      input: (
-        props: InputHTMLAttributes<HTMLInputElement> & {
-          'data-source-line'?: number | string;
+          return jsx('blockquote', rest);
         },
-      ) => {
-        const withoutKey = stripKeyProp(props);
-        const {
-          type,
-          checked,
-          disabled: _disabled,
-          'data-source-line': rawLine,
-          ...rest
-        } = withoutKey;
-
-        const line =
-          rawLine !== undefined ? Number.parseInt(String(rawLine), 10) : NaN;
-
-        if (
-          type === 'checkbox' &&
-          Number.isFinite(line) &&
-          callbacks?.onToggleCheckbox
-        ) {
-          return jsx('input', {
-            ...rest,
-            type: 'checkbox',
-            checked: Boolean(checked),
-            disabled: false,
-            className: 'cursor-pointer',
-            onChange: () => callbacks.onToggleCheckbox?.(line),
-          });
-        }
-
-        return jsx('input', withoutKey);
-      },
-      img: (props: ImgHTMLAttributes<HTMLImageElement>) => {
-        const withoutKey = stripKeyProp(props);
-        const { src, alt, className, onClick, ...rest } = withoutKey;
-        const resolvedSrc = src ? resolveImageSrc(src, callbacks?.docPath) : src;
-        return jsx('img', {
-          ...rest,
-          src: resolvedSrc,
-          alt,
-          'data-raw-src': src,
-          className: [className, 'cursor-zoom-in'].filter(Boolean).join(' '),
-          onClick: (e: React.MouseEvent<HTMLImageElement>) => {
-            onClick?.(e);
-            if (resolvedSrc && callbacks?.onOpenImageLightbox) {
-              callbacks.onOpenImageLightbox(resolvedSrc, alt);
-            }
+        pre: (
+          props: React.HTMLAttributes<HTMLPreElement> & {
+            'data-source-line'?: number | string;
+            'data-source-end'?: number | string;
           },
-        });
+        ) => {
+          const rest = stripKeyProp(props);
+          const sourceLine = parseSourceNumber(rest['data-source-line']);
+          const sourceEnd = parseSourceNumber(rest['data-source-end']);
+          const onEditBlock =
+            callbacks?.canEditBlocks &&
+            callbacks.onStartEditBlock &&
+            sourceLine !== undefined
+              ? () =>
+                  callbacks.onStartEditBlock?.({
+                    startLine: sourceLine,
+                    endLine: sourceEnd ?? sourceLine,
+                  })
+              : undefined;
+
+          const child = Array.isArray(rest.children)
+            ? rest.children[0]
+            : rest.children;
+
+          if (
+            isValidElement<{ className?: string; children?: ReactNode }>(
+              child,
+            ) &&
+            child.type === 'code'
+          ) {
+            const className = child.props.className ?? '';
+            const rawCode = extractReactText(child.props.children).replace(
+              /\n$/,
+              '',
+            );
+
+            if (className.includes('language-mermaid')) {
+              return jsx(MermaidBlock, {
+                code: rawCode,
+                theme: callbacks?.resolvedTheme ?? 'light',
+                sourceLine,
+                sourceEnd,
+                onEditBlock,
+                onOpenLightbox: callbacks?.onOpenMermaidLightbox,
+              });
+            }
+
+            // Skip special CodeBlock wrapper for display math if any pre wraps it
+            if (!className.includes('math-display')) {
+              const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className);
+              const language = langMatch?.[1];
+              return jsx(CodeBlock, {
+                language,
+                rawCode,
+                sourceLine,
+                sourceEnd,
+                onEditBlock,
+                children: rest.children,
+              });
+            }
+          }
+
+          return jsx('pre', rest);
+        },
+        input: (
+          props: InputHTMLAttributes<HTMLInputElement> & {
+            'data-source-line'?: number | string;
+          },
+        ) => {
+          const withoutKey = stripKeyProp(props);
+          const {
+            type,
+            checked,
+            disabled: _disabled,
+            'data-source-line': rawLine,
+            ...rest
+          } = withoutKey;
+
+          const line =
+            rawLine !== undefined ? Number.parseInt(String(rawLine), 10) : NaN;
+
+          if (type === 'checkbox' && Number.isFinite(line)) {
+            if (callbacks?.onToggleCheckbox) {
+              return jsx('input', {
+                ...rest,
+                type: 'checkbox',
+                checked: Boolean(checked),
+                disabled: false,
+                className: 'cursor-pointer',
+                onChange: () => callbacks.onToggleCheckbox?.(line),
+              });
+            }
+            return jsx('input', {
+              ...rest,
+              type: 'checkbox',
+              checked: Boolean(checked),
+              disabled: true,
+            });
+          }
+
+          return jsx('input', withoutKey);
+        },
+        img: (props: ImgHTMLAttributes<HTMLImageElement>) => {
+          const withoutKey = stripKeyProp(props);
+          const { src, alt, className, onClick, ...rest } = withoutKey;
+          const resolvedSrc = src ? resolveImageSrc(src, callbacks?.docPath) : src;
+          return jsx('img', {
+            ...rest,
+            src: resolvedSrc,
+            alt,
+            'data-raw-src': src,
+            className: [className, 'cursor-zoom-in'].filter(Boolean).join(' '),
+            onClick: (e: React.MouseEvent<HTMLImageElement>) => {
+              onClick?.(e);
+              if (resolvedSrc && callbacks?.onOpenImageLightbox) {
+                callbacks.onOpenImageLightbox(resolvedSrc, alt);
+              }
+            },
+          });
+        },
       },
-    },
-  });
+    });
+
+  let content: ReactNode;
+  const editingRange = callbacks?.editingRange;
+  const hastChildren = (hast as unknown as { children?: HastTextOrElement[] })
+    .children;
+
+  if (
+    editingRange &&
+    callbacks?.renderInlineEditor &&
+    Array.isArray(hastChildren)
+  ) {
+    const matchIndex = hastChildren.findIndex((child) => {
+      if (child.type !== 'element') return false;
+      const startLine = parseSourceNumber(child.properties?.dataSourceLine);
+      const endLine =
+        parseSourceNumber(child.properties?.dataSourceEnd) ?? startLine;
+      return (
+        startLine === editingRange.startLine &&
+        endLine === editingRange.endLine
+      );
+    });
+
+    if (matchIndex !== -1) {
+      const beforeTree = { type: 'root', children: hastChildren.slice(0, matchIndex) };
+      const afterTree = { type: 'root', children: hastChildren.slice(matchIndex + 1) };
+      content = jsxs(Fragment, {
+        children: [
+          renderHast(beforeTree),
+          callbacks.renderInlineEditor(editingRange),
+          renderHast(afterTree),
+        ],
+      });
+    } else {
+      content = renderHast(hast);
+    }
+  } else {
+    content = renderHast(hast);
+  }
 
   return { content, toc, frontmatter };
 }

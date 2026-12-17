@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import mermaid from 'mermaid';
-import { Maximize2, AlertCircle } from 'lucide-react';
+import { Maximize2, AlertCircle, Pencil } from 'lucide-react';
 import { useI18n } from '../../i18n';
 
 export type ResolvedTheme = 'light' | 'dark' | 'sepia';
@@ -9,6 +9,8 @@ interface MermaidBlockProps {
   code: string;
   theme: ResolvedTheme;
   sourceLine?: number;
+  sourceEnd?: number;
+  onEditBlock?: () => void;
   onOpenLightbox?: (svg: string, code: string) => void;
 }
 
@@ -22,6 +24,8 @@ export function MermaidBlock({
   code,
   theme,
   sourceLine,
+  sourceEnd,
+  onEditBlock,
   onOpenLightbox,
 }: MermaidBlockProps) {
   const { t } = useI18n();
@@ -70,10 +74,25 @@ export function MermaidBlock({
 
   if (error) {
     return (
-      <div className="md-mermaid-error" data-source-line={sourceLine}>
+      <div
+        className="md-mermaid-error group relative"
+        data-source-line={sourceLine}
+        data-source-end={sourceEnd}
+      >
         <div className="md-mermaid-error-header">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{t('viewer.mermaidError')}</span>
+          {onEditBlock && (
+            <button
+              type="button"
+              onClick={onEditBlock}
+              title={t('viewer.editBlock')}
+              className="ml-auto inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Pencil className="h-3 w-3" />
+              <span>{t('viewer.editBlock')}</span>
+            </button>
+          )}
         </div>
         <div className="md-mermaid-error-msg">{error}</div>
         <pre className="md-mermaid-fallback-code">
@@ -87,17 +106,36 @@ export function MermaidBlock({
     <div
       className="md-mermaid-card group relative"
       data-source-line={sourceLine}
+      data-source-end={sourceEnd}
     >
-      {svg && onOpenLightbox && (
-        <button
-          type="button"
-          onClick={() => onOpenLightbox(svg, code)}
-          title={t('viewer.expandDiagram')}
-          className="md-mermaid-expand-btn opacity-0 transition-opacity group-hover:opacity-100"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-          <span>{t('viewer.expand')}</span>
-        </button>
+      {(onEditBlock || (svg && onOpenLightbox)) && (
+        <div className="md-mermaid-expand-btn flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+          {onEditBlock && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditBlock();
+              }}
+              title={t('viewer.editBlock')}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{t('viewer.editBlock')}</span>
+            </button>
+          )}
+          {svg && onOpenLightbox && (
+            <button
+              type="button"
+              onClick={() => onOpenLightbox(svg, code)}
+              title={t('viewer.expandDiagram')}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span>{t('viewer.expand')}</span>
+            </button>
+          )}
+        </div>
       )}
       {svg ? (
         <div

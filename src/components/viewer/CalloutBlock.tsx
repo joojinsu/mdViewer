@@ -12,6 +12,8 @@ import type { CalloutType } from '../../lib/markdown/remarkCallout';
 interface CalloutBlockProps {
   type: CalloutType;
   title?: string;
+  sourceLine?: number;
+  sourceEnd?: number;
   children?: ReactNode;
 }
 
@@ -23,7 +25,13 @@ const CALLOUT_ICONS: Record<CalloutType, ReactNode> = {
   caution: <OctagonAlert className="h-4 w-4 shrink-0" />,
 };
 
-export function CalloutBlock({ type, title, children }: CalloutBlockProps) {
+export function CalloutBlock({
+  type,
+  title,
+  sourceLine,
+  sourceEnd,
+  children,
+}: CalloutBlockProps) {
   const { t } = useI18n();
   const displayTitle = title?.trim() || t(`callout.${type}`);
 
@@ -31,6 +39,8 @@ export function CalloutBlock({ type, title, children }: CalloutBlockProps) {
     <div
       className={`md-callout md-callout-${type}`}
       data-callout={type}
+      data-source-line={sourceLine}
+      data-source-end={sourceEnd}
       role="note"
     >
       <div className="md-callout-title">
