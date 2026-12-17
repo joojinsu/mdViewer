@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPastedImageFileName,
+  getAncestorDirsBetween,
   getBaseName,
   getParentDir,
   isExternalOrDataUrl,
+  isPathInsideDir,
+  isSamePath,
   joinPath,
   resolveRelativePath,
 } from './pathUtils';
@@ -43,5 +46,18 @@ describe('pathUtils', () => {
     expect(buildPastedImageFileName('custom-shot.webp', 'image/webp', fixed)).toBe(
       'custom-shot.webp',
     );
+  });
+
+  it('compares paths across separators/case and detects ancestor directories safely', () => {
+    expect(isSamePath('C:\\Docs\\Guide.md', 'c:/docs/guide.md')).toBe(true);
+    expect(isSamePath('/Users/Alice/Doc.md', '/Users/alice/Doc.md')).toBe(false);
+
+    expect(isPathInsideDir('C:\\Docs\\sub\\a.md', 'c:/docs')).toBe(true);
+    expect(isPathInsideDir('C:\\Docs2\\a.md', 'C:\\Docs')).toBe(false);
+    expect(isPathInsideDir('C:\\Docs', 'C:\\Docs')).toBe(false);
+
+    expect(
+      getAncestorDirsBetween('C:\\Docs\\a\\b\\note.md', 'C:\\Docs'),
+    ).toEqual(['C:\\Docs\\a', 'C:\\Docs\\a\\b']);
   });
 });

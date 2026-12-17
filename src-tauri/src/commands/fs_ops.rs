@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -98,7 +98,10 @@ fn scan_dir(dir: &Path, show_hidden: bool, depth: usize) -> Result<Vec<FileNode>
 
         let is_dir = path.is_dir();
         if is_dir {
-            let children = scan_dir(&path, show_hidden, depth + 1)?;
+            let children = match scan_dir(&path, show_hidden, depth + 1) {
+                Ok(items) => items,
+                Err(_) => continue,
+            };
             nodes.push(FileNode {
                 name,
                 path: path.to_string_lossy().to_string(),
@@ -179,12 +182,55 @@ pub fn write_markdown_file(
     Ok(result)
 }
 
+pub fn strip_verbatim_prefix(path: &Path) -> String {
+    let raw = path.to_string_lossy().to_string();
+    if let Some(unc) = raw.strip_prefix("\\\\?\\UNC\\") {
+        return format!("\\\\{unc}");
+    }
+    if let Some(stripped) = raw.strip_prefix("\\\\?\\") {
+        return stripped.to_string();
+    }
+    raw
+}
+
+pub fn extract_path_args(argv: &[String], cwd: Option<&str>) -> Vec<String> {
+    let base_dir = cwd.map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from);
+    let mut resolved = Vec::new();
+
+    for raw in argv.iter().skip(1) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            continue;
+        }
+        let candidate = PathBuf::from(trimmed);
+        let full = if candidate.is_absolute() {
+            candidate
+        } else if let Some(ref base) = base_dir {
+            base.join(candidate)
+        } else {
+            candidate
+        };
+
+        let normalized = if full.exists() {
+            fs::canonicalize(&full)
+                .map(|c| strip_verbatim_prefix(&c))
+                .unwrap_or_else(|_| strip_verbatim_prefix(&full))
+        } else {
+            strip_verbatim_prefix(&full)
+        };
+        resolved.push(normalized);
+    }
+
+    resolved
+}
+
 #[tauri::command]
 pub fn get_launch_args() -> Vec<String> {
-    std::env::args()
-        .skip(1)
-        .filter(|arg| !arg.starts_with("--"))
-        .collect()
+    let argv: Vec<String> = std::env::args().collect();
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|dir| dir.to_string_lossy().to_string());
+    extract_path_args(&argv, cwd.as_deref())
 }
 
 #[tauri::command]
@@ -329,5 +375,36 @@ mod tests {
 
         delete_entry(root_str).unwrap();
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn extract_path_args_filters_flags_resolves_cwd_and_strips_verbatim() {
+        let root = temp_path("cli_args");
+        fs::create_dir_all(&root).unwrap();
+        let note = root.join("readme.md");
+        fs::write(&note, b"# hi").unwrap();
+
+        let argv = vec![
+            "mdviewer.exe".to_string(),
+            "--flag".to_string(),
+            "-v".to_string(),
+            "   ".to_string(),
+            "readme.md".to_string(),
+        ];
+        let extracted = extract_path_args(&argv, Some(&root.to_string_lossy()));
+        assert_eq!(extracted.len(), 1);
+        assert!(!extracted[0].starts_with("\\\\?\\"));
+        assert!(extracted[0].ends_with("readme.md"));
+
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\C:\docs\a.md")),
+            r"C:\docs\a.md"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\server\share\a.md")),
+            r"\\server\share\a.md"
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

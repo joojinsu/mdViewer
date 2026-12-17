@@ -35,7 +35,7 @@
 
 ### 편집 (Edit) & 파일 관리
 - **CodeMirror 6 파워 에디터**: 구문 강조, 서식 툴바, **슬래시(`/`) 빠른 삽입 메뉴**, **시각적 표(Table) 생성/편집 도우미**, 정규식 찾기/바꾸기(`Ctrl/Cmd+H`), 스마트 리스트(자동 이어쓰기·해제·`Tab` 들여쓰기)
-- **파일 & 폴더 워크스페이스**: 단일 파일 열기 + 폴더 탐색기(생성/이름변경/삭제/전체 검색), 멀티 탭 & 닫은 탭 복원(`Ctrl/Cmd+Shift+T`), `LF`/`CRLF` 보존
+- **파일 & 폴더 워크스페이스**: **단일 인스턴스 창 재사용**(이미 실행 중일 때 파일 클릭 시 기존 창에서 탭으로 열림) + **상위 폴더 자동 열기**(더블클릭·`Ctrl+O`·드래그&드롭 시 상위 폴더 트리 연동), 폴더 탐색기(생성/이름변경/삭제/전체 검색), 멀티 탭 & 닫은 탭 복원(`Ctrl/Cmd+Shift+T`), `LF`/`CRLF` 보존
 - **이미지 & 안전/내보내기**: 이미지 붙여넣기(`Ctrl/Cmd+V`)·드래그&드롭 시 문서 옆 `assets/` 자동 저장, `notify` 기반 외부 변경 감지 & 충돌 해결 배너, 임시 Draft 복구, 단일 HTML & 인쇄 최적화 PDF 내보내기, 한/영(`KO`/`EN`) 전환
 
 ---
@@ -91,4 +91,4 @@ cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-pro
 ## 설계 및 마일스톤 문서
 - 전체 설계 명세서: [SPEC.md](./docs/SPEC.md)
 - 패키징 가이드 (Windows · Linux WSL2 · macOS): [PACKAGING.md](./docs/PACKAGING.md)
-- 마일스톤별 구현서: [M1](./docs/M1-implementation.md) · [M2](./docs/M2-implementation.md) · [M3](./docs/M3-implementation.md) · [M4](./docs/M4-implementation.md) · [M5](./docs/M5-implementation.md) · [M6](./docs/M6-implementation.md) · [M7](./docs/M7-view-edit-mode.md)
+- 마일스톤별 구현서: [M1](./docs/M1-implementation.md) · [M2](./docs/M2-implementation.md) · [M3](./docs/M3-implementation.md) · [M4](./docs/M4-implementation.md) · [M5](./docs/M5-implementation.md) · [M6](./docs/M6-implementation.md) · [M7](./docs/M7-view-edit-mode.md) · [M8](./docs/M8-single-instance-auto-folder.md)

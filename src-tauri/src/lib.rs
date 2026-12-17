@@ -8,12 +8,26 @@ use commands::fs_ops::{
     rename_entry, write_markdown_file,
 };
 use commands::search::search_workspace;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use watcher::{unwatch_file, watch_file, FileWatcherState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let paths = commands::fs_ops::extract_path_args(&argv, Some(&cwd));
+            if !paths.is_empty() {
+                let _ = app.emit(
+                    "single-instance-args",
+                    serde_json::json!({ "paths": paths }),
+                );
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -36,6 +50,23 @@ pub fn run() {
             write_export_file,
             read_file_as_data_uri
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_app, _event| {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            let paths: Vec<String> = urls
+                .into_iter()
+                .filter_map(|url| url.to_file_path().ok())
+                .map(|path| commands::fs_ops::strip_verbatim_prefix(&path))
+                .collect();
+            if !paths.is_empty() {
+                let _ = _app.emit(
+                    "single-instance-args",
+                    serde_json::json!({ "paths": paths }),
+                );
+            }
+        }
+    });
 }

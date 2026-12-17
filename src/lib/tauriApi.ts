@@ -133,6 +133,20 @@ export async function onExternalFileChanged(
   });
 }
 
+export async function onSingleInstanceArgs(
+  handler: (paths: string[]) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<{ paths?: string[] }>('single-instance-args', (event) => {
+    const paths = event.payload?.paths;
+    if (Array.isArray(paths) && paths.length > 0) {
+      handler(paths);
+    }
+  });
+}
+
 export async function readFileAsDataUri(path: string): Promise<string> {
   return invoke<string>('read_file_as_data_uri', { path });
 }

@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { getBaseName, getParentDir, joinPath } from '../lib/pathUtils';
+import {
+  getBaseName,
+  getParentDir,
+  isPathInsideDir,
+  isSamePath,
+  joinPath,
+} from '../lib/pathUtils';
 import {
   createEntry,
   deleteEntry,
@@ -26,6 +32,7 @@ interface WorkspaceState {
   error: string | null;
   openFolder: () => Promise<boolean>;
   openFolderPath: (path: string) => Promise<void>;
+  syncWorkspaceForFile: (filePath: string) => Promise<void>;
   refreshTree: () => Promise<void>;
   toggleDir: (path: string) => void;
   createFile: (parentDir: string, fileName: string) => Promise<string>;
@@ -35,6 +42,35 @@ interface WorkspaceState {
   setSearchQuery: (query: string) => void;
   setSearchCaseSensitive: (caseSensitive: boolean) => void;
   runSearch: (queryOverride?: string, caseOverride?: boolean) => Promise<void>;
+}
+
+function hasFileInTree(nodes: FileNode[], targetPath: string): boolean {
+  for (const node of nodes) {
+    if (!node.isDir && isSamePath(node.path, targetPath)) {
+      return true;
+    }
+    if (node.children && hasFileInTree(node.children, targetPath)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectAncestorDirPaths(
+  nodes: FileNode[],
+  targetFilePath: string,
+  out: string[] = [],
+): string[] {
+  for (const node of nodes) {
+    if (!node.isDir) continue;
+    if (isPathInsideDir(targetFilePath, node.path)) {
+      out.push(node.path);
+      if (node.children) {
+        collectAncestorDirPaths(node.children, targetFilePath, out);
+      }
+    }
+  }
+  return out;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -75,6 +111,33 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch (err) {
       set({ loading: false, error: String(err) });
     }
+  },
+
+  syncWorkspaceForFile: async (filePath: string) => {
+    if (!isTauriRuntime() || !filePath) return;
+    const parentDir = getParentDir(filePath);
+    if (!parentDir) return;
+
+    const { rootPath, tree } = get();
+    if (rootPath && isPathInsideDir(filePath, rootPath)) {
+      if (!hasFileInTree(tree, filePath)) {
+        await get().refreshTree();
+      }
+      const latestTree = get().tree;
+      const ancestorPaths = collectAncestorDirPaths(latestTree, filePath);
+      if (ancestorPaths.length > 0) {
+        set((state) => {
+          const nextExpanded = { ...state.expandedDirs };
+          for (const dirPath of ancestorPaths) {
+            nextExpanded[dirPath] = true;
+          }
+          return { expandedDirs: nextExpanded };
+        });
+      }
+      return;
+    }
+
+    await get().openFolderPath(parentDir);
   },
 
   refreshTree: async () => {

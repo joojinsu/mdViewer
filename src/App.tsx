@@ -32,6 +32,7 @@ import {
   getLaunchArgs,
   isTauriRuntime,
   onExternalFileChanged,
+  onSingleInstanceArgs,
   unwatchFile,
   watchFile,
 } from './lib/tauriApi';
@@ -90,7 +91,7 @@ export function App() {
     toggleEol,
   } = useTabsStore();
 
-  const { openFolder, openFolderPath } = useWorkspaceStore();
+  const { openFolder, openFolderPath, syncWorkspaceForFile } = useWorkspaceStore();
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
 
@@ -243,25 +244,64 @@ export function App() {
     }
   }, [theme]);
 
+  const handleOpenExternalPaths = useCallback(
+    async (paths: string[]) => {
+      for (const argPath of paths) {
+        try {
+          const openedPath = await openFromPath(argPath);
+          if (openedPath) {
+            await syncWorkspaceForFile(openedPath);
+            setSidebarOpen(true);
+            setSidebarTab('files');
+          }
+        } catch {
+          try {
+            await openFolderPath(argPath);
+            setSidebarOpen(true);
+            setSidebarTab('files');
+          } catch {
+            // Ignore unsupported items
+          }
+        }
+      }
+    },
+    [
+      openFolderPath,
+      openFromPath,
+      setSidebarOpen,
+      setSidebarTab,
+      syncWorkspaceForFile,
+    ],
+  );
+
   // Open initial file or folder passed via CLI arguments when launched from Tauri
   useEffect(() => {
     void (async () => {
       try {
         const args = await getLaunchArgs();
-        for (const argPath of args) {
-          try {
-            await openFromPath(argPath);
-          } catch {
-            await openFolderPath(argPath);
-            setSidebarOpen(true);
-            setSidebarTab('files');
-          }
+        if (args.length > 0) {
+          await handleOpenExternalPaths(args);
         }
       } catch {
         // Ignore launch arg errors on non-Tauri
       }
     })();
-  }, [openFolderPath, openFromPath, setSidebarOpen, setSidebarTab]);
+  }, [handleOpenExternalPaths]);
+
+  // Listen for files opened via a second instance (double-click while already running)
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    void (async () => {
+      unlisten = await onSingleInstanceArgs((paths) => {
+        void handleOpenExternalPaths(paths);
+      });
+    })();
+
+    return () => {
+      unlisten?.();
+    };
+  }, [handleOpenExternalPaths]);
 
   // Sync file watcher subscriptions for open tabs
   useEffect(() => {
@@ -351,21 +391,7 @@ export function App() {
       try {
         unlisten = await getCurrentWebview().onDragDropEvent((event) => {
           if (event.payload.type !== 'drop') return;
-          for (const droppedPath of event.payload.paths) {
-            void (async () => {
-              try {
-                await openFromPath(droppedPath);
-              } catch {
-                try {
-                  await openFolderPath(droppedPath);
-                  setSidebarOpen(true);
-                  setSidebarTab('files');
-                } catch {
-                  // Ignore unsupported dropped items
-                }
-              }
-            })();
-          }
+          void handleOpenExternalPaths(event.payload.paths);
         });
       } catch {
         // Ignore if webview drag-drop is unavailable
@@ -375,7 +401,7 @@ export function App() {
     return () => {
       unlisten?.();
     };
-  }, [openFolderPath, openFromPath, setSidebarOpen, setSidebarTab]);
+  }, [handleOpenExternalPaths]);
 
   // Debounced auto-save when enabled in settings
   useEffect(() => {
@@ -396,11 +422,22 @@ export function App() {
 
   const handleOpenFile = useCallback(async () => {
     try {
-      await openFromDialog();
+      const openedPath = await openFromDialog();
+      if (openedPath && isTauriRuntime()) {
+        await syncWorkspaceForFile(openedPath);
+        setSidebarOpen(true);
+        setSidebarTab('files');
+      }
     } catch (err) {
       window.alert(t('dialog.openError', { message: String(err) }));
     }
-  }, [openFromDialog, t]);
+  }, [
+    openFromDialog,
+    setSidebarOpen,
+    setSidebarTab,
+    syncWorkspaceForFile,
+    t,
+  ]);
 
   const handleOpenFolder = useCallback(async () => {
     if (!isTauriRuntime()) {

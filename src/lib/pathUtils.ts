@@ -121,3 +121,41 @@ export function buildPastedImageFileName(
   const ext = extensionFromMime(mimeType);
   return `pasted-${stamp}.${ext}`;
 }
+
+export function normalizePathForCompare(filePath: string): string {
+  const clean = filePath.trim().replace(/\\/g, '/');
+  const isWindows = /^[a-zA-Z]:\//.test(clean) || clean.startsWith('//');
+  let normalized = isWindows ? clean.toLowerCase() : clean;
+  if (normalized !== '/' && !/^[a-zA-Z]:\/$/.test(normalized)) {
+    normalized = normalized.replace(/\/+$/, '');
+  }
+  return normalized;
+}
+
+export function isSamePath(a: string, b: string): boolean {
+  return normalizePathForCompare(a) === normalizePathForCompare(b);
+}
+
+export function isPathInsideDir(filePath: string, dirPath: string): boolean {
+  const normFile = normalizePathForCompare(filePath);
+  const normDir = normalizePathForCompare(dirPath);
+  if (!normFile || !normDir || normFile === normDir) return false;
+  const prefix = normDir.endsWith('/') ? normDir : `${normDir}/`;
+  return normFile.startsWith(prefix);
+}
+
+export function getAncestorDirsBetween(
+  filePath: string,
+  rootDir: string,
+): string[] {
+  if (!isPathInsideDir(filePath, rootDir)) return [];
+  const ancestors: string[] = [];
+  let curr = getParentDir(filePath);
+  while (curr && isPathInsideDir(curr, rootDir)) {
+    ancestors.unshift(curr);
+    const parent = getParentDir(curr);
+    if (!parent || isSamePath(parent, curr)) break;
+    curr = parent;
+  }
+  return ancestors;
+}

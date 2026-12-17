@@ -8,6 +8,7 @@ import {
   type EolType,
 } from '../lib/tauriApi';
 import type { DraftSnapshot } from '../lib/draftRecovery';
+import { isSamePath } from '../lib/pathUtils';
 import { useSettingsStore } from './useSettingsStore';
 
 export interface DocumentTab {
@@ -164,8 +165,8 @@ interface TabsState {
   activeTabId: string;
   closedTabs: DocumentTab[];
   newTab: (untitledTitle?: string) => string;
-  openFromDialog: () => Promise<void>;
-  openFromPath: (path: string) => Promise<void>;
+  openFromDialog: () => Promise<string | null>;
+  openFromPath: (path: string) => Promise<string | null>;
   updateContent: (id: string, content: string) => void;
   saveTab: (id: string) => Promise<boolean>;
   saveTabAs: (id: string) => Promise<boolean>;
@@ -212,14 +213,14 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 
   openFromDialog: async () => {
     const result = await openMarkdownViaDialog();
-    if (!result) return;
+    if (!result) return null;
 
     const existing = get().tabs.find(
-      (t) => t.filePath !== null && t.filePath === result.path,
+      (t) => t.filePath !== null && isSamePath(t.filePath, result.path),
     );
     if (existing) {
       set({ activeTabId: existing.id });
-      return;
+      return existing.filePath;
     }
 
     if (isTauriRuntime()) {
@@ -238,19 +239,27 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       cursorLine: 1,
       cursorCol: 1,
     };
-    set((state) => ({
-      tabs: [...state.tabs, opened],
-      activeTabId: id,
-    }));
+    set((state) => {
+      const replaceDefaultWelcome =
+        state.tabs.length === 1 &&
+        state.tabs[0].id === 'tab-welcome' &&
+        state.tabs[0].filePath === null &&
+        !state.tabs[0].isDirty;
+      return {
+        tabs: replaceDefaultWelcome ? [opened] : [...state.tabs, opened],
+        activeTabId: id,
+      };
+    });
+    return result.path;
   },
 
   openFromPath: async (path: string) => {
     const existing = get().tabs.find(
-      (t) => t.filePath !== null && t.filePath === path,
+      (t) => t.filePath !== null && isSamePath(t.filePath, path),
     );
     if (existing) {
       set({ activeTabId: existing.id });
-      return;
+      return existing.filePath;
     }
 
     const result = await readMarkdownFile(path);
@@ -270,10 +279,18 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       cursorLine: 1,
       cursorCol: 1,
     };
-    set((state) => ({
-      tabs: [...state.tabs, opened],
-      activeTabId: id,
-    }));
+    set((state) => {
+      const replaceDefaultWelcome =
+        state.tabs.length === 1 &&
+        state.tabs[0].id === 'tab-welcome' &&
+        state.tabs[0].filePath === null &&
+        !state.tabs[0].isDirty;
+      return {
+        tabs: replaceDefaultWelcome ? [opened] : [...state.tabs, opened],
+        activeTabId: id,
+      };
+    });
+    return result.path;
   },
 
   updateContent: (id, content) => {
