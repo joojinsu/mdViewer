@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "package:win": "powershell -ExecutionPolicy Bypass -File scripts/package-win.ps1"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",

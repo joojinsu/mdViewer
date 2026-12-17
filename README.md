@@ -87,4 +87,5 @@ cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-pro
 
 ## 설계 및 마일스톤 문서
 - 전체 설계 명세서: [SPEC.md](./docs/SPEC.md)
+- 패키징 가이드 (Windows · Linux WSL2 · macOS): [PACKAGING.md](./docs/PACKAGING.md)
 - 마일스톤별 구현서: [M1](./docs/M1-implementation.md) · [M2](./docs/M2-implementation.md) · [M3](./docs/M3-implementation.md) · [M4](./docs/M4-implementation.md) · [M5](./docs/M5-implementation.md) · [M6](./docs/M6-implementation.md)
