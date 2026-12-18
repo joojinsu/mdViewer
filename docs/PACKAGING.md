@@ -86,7 +86,7 @@ macOS `.dmg` 번들은 Apple SDK/hdiutil 제약상 macOS 환경이 필요합니�
 
 | 파일명 | 크기 | SHA-256 |
 | :--- | :--- | :--- |
-| `mdViewer_0.1.1_x64-setup.exe` | 4,938,173 bytes (4.71 MiB) | `4a412f1e10dd675b74538c0cbd23118811363866886c81bf43c063e0cf52b4f8` |
-| `mdViewer_0.1.1_x64_en-US.msi` | 6,209,536 bytes (5.92 MiB) | `68887744845ac048bf6852a1821391a6bb8c94023e34064f51737a62f71f6629` |
-| `mdViewer-0.1.1-win-x64-portable.zip` | 5,790,240 bytes (5.52 MiB) | `0ca48bde7798fd0b4b12efbc83db69c653eaf7c2596dd9c6fee6a10f2c7011e7` |
-| `SHA256SUMS.txt` | 490 bytes | `release/windows/` 내 설치 파일·ZIP 체크섬 |
+| `mdViewer_0.1.2_x64-setup.exe` | 4,940,033 bytes (4.71 MiB) | `1125ba6e1ec0a670a61fcc63660a040d9f54577a9d3bc961f2a402ff2cdefc54` |
+| `mdViewer_0.1.2_x64_en-US.msi` | 6,209,536 bytes (5.92 MiB) | `0355f85e39fde070718d43e51e8331374accf624eb452979f428c80bd8179ad4` |
+| `mdViewer-0.1.2-win-x64-portable.zip` | 5,790,499 bytes (5.52 MiB) | `80f2bde25072345968fc36bc853c4cdd4314985308f0bcc961e4b2c4efa117c4` |
+| `SHA256SUMS.txt` | 298 bytes | 위 3종 체크섬 포함 |

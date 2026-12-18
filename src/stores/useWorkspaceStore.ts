@@ -73,6 +73,8 @@ function collectAncestorDirPaths(
   return out;
 }
 
+let treeRequestSeq = 0;
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   rootPath: null,
   rootName: null,
@@ -96,19 +98,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   openFolderPath: async (path: string) => {
-    set({
+    const reqId = ++treeRequestSeq;
+    const isSameRoot = Boolean(get().rootPath && isSamePath(get().rootPath!, path));
+    set((state) => ({
       rootPath: path,
       rootName: getBaseName(path),
       loading: true,
       error: null,
       searchResults: [],
-    });
+      expandedDirs: isSameRoot ? state.expandedDirs : {},
+    }));
     try {
       const showHidden = useSettingsStore.getState().showHiddenFiles;
       const tree = await listWorkspaceTree(path, showHidden);
+      if (reqId !== treeRequestSeq) return;
       useSettingsStore.getState().addRecentFolder(path);
       set({ tree, loading: false });
     } catch (err) {
+      if (reqId !== treeRequestSeq) return;
       set({ loading: false, error: String(err) });
     }
   },
@@ -143,12 +150,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   refreshTree: async () => {
     const { rootPath } = get();
     if (!rootPath || !isTauriRuntime()) return;
+    const reqId = ++treeRequestSeq;
     set({ loading: true, error: null });
     try {
       const showHidden = useSettingsStore.getState().showHiddenFiles;
       const tree = await listWorkspaceTree(rootPath, showHidden);
+      if (reqId !== treeRequestSeq) return;
       set({ tree, loading: false });
     } catch (err) {
+      if (reqId !== treeRequestSeq) return;
       set({ loading: false, error: String(err) });
     }
   },

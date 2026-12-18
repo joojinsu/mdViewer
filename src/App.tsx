@@ -303,6 +303,12 @@ export function App() {
     };
   }, [handleOpenExternalPaths]);
 
+  // Keep file tree synchronized when switching between open tabs
+  useEffect(() => {
+    if (!isTauriRuntime() || !activeTab.filePath) return;
+    void syncWorkspaceForFile(activeTab.filePath);
+  }, [activeTab.filePath, syncWorkspaceForFile]);
+
   // Sync file watcher subscriptions for open tabs
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -402,6 +408,12 @@ export function App() {
       unlisten?.();
     };
   }, [handleOpenExternalPaths]);
+
+  // Keep file tree synchronized when switching between open tabs
+  useEffect(() => {
+    if (!isTauriRuntime() || !activeTab.filePath) return;
+    void syncWorkspaceForFile(activeTab.filePath);
+  }, [activeTab.filePath, syncWorkspaceForFile]);
 
   // Debounced auto-save when enabled in settings
   useEffect(() => {

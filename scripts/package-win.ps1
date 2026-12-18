@@ -43,13 +43,13 @@ $NsisDir = Join-Path $BundleRoot 'nsis'
 $MsiDir = Join-Path $BundleRoot 'msi'
 
 if (Test-Path $NsisDir) {
-  Get-ChildItem -Path $NsisDir -Filter '*.exe' | ForEach-Object {
+  Get-ChildItem -Path $NsisDir -Filter "*$Version*.exe" | ForEach-Object {
     Copy-Item $_.FullName -Destination $ReleaseWinDir -Force
   }
 }
 
 if (Test-Path $MsiDir) {
-  Get-ChildItem -Path $MsiDir -Filter '*.msi' | ForEach-Object {
+  Get-ChildItem -Path $MsiDir -Filter "*$Version*.msi" | ForEach-Object {
     Copy-Item $_.FullName -Destination $ReleaseWinDir -Force
   }
 }

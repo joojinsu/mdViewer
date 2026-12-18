@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -11,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { getBaseName } from '../../lib/pathUtils';
+import { getBaseName, isSamePath } from '../../lib/pathUtils';
 import { isTauriRuntime, type FileNode } from '../../lib/tauriApi';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
@@ -46,6 +47,16 @@ export function FileTreePanel({
     renameNode,
     deleteNode,
   } = useWorkspaceStore();
+
+  const treeContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!activeFilePath) return;
+    const activeEl = treeContainerRef.current?.querySelector<HTMLElement>(
+      '[data-active-file="true"]',
+    );
+    activeEl?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeFilePath, expandedDirs, tree]);
 
   const handleOpenFolder = async () => {
     if (!isTauriRuntime()) {
@@ -159,11 +170,13 @@ export function FileTreePanel({
 
   const renderNode = (node: FileNode, depth: number) => {
     const isExpanded = Boolean(expandedDirs[node.path]);
-    const isActive = !node.isDir && activeFilePath === node.path;
+    const isActive =
+      !node.isDir && Boolean(activeFilePath && isSamePath(activeFilePath, node.path));
 
     return (
       <div key={node.path}>
         <div
+          data-active-file={isActive ? 'true' : undefined}
           onClick={() =>
             node.isDir ? toggleDir(node.path) : onOpenFile(node.path)
           }
@@ -288,7 +301,7 @@ export function FileTreePanel({
       </div>
 
       {/* Tree list */}
-      <div className="flex-1 overflow-y-auto p-1.5">
+      <div ref={treeContainerRef} className="flex-1 overflow-y-auto p-1.5">
         {tree.length === 0 ? (
           <div
             className="px-2 py-4 text-xs"
